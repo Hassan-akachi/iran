@@ -1,0 +1,48 @@
+### Try the API from IntelliJ (click the ▶ next to each request) or VS Code "REST Client".
+@base = http://localhost:8080/api/v1
+@family = 11111111-1111-1111-1111-111111111111
+@tolu = a0000000-0000-0000-0000-000000000008
+@ayomide = a0000000-0000-0000-0000-000000000011
+@kunle = a0000000-0000-0000-0000-000000000006
+@ire = a0000000-0000-0000-0000-000000000014
+@adewale = a0000000-0000-0000-0000-000000000001
+
+### The whole tree (what the Flutter tree screen loads)
+GET {{base}}/families/{{family}}/graph
+
+### How is Ayomide related to Tolulope?  → "first cousin"
+GET {{base}}/families/{{family}}/kinship?from={{tolu}}&to={{ayomide}}
+
+### How is Akinkunle related to Tolulope?  → "aunt's husband"
+GET {{base}}/families/{{family}}/kinship?from={{tolu}}&to={{kunle}}
+
+### Add a new baby
+POST {{base}}/families/{{family}}/persons
+Content-Type: application/json
+
+{
+  "firstName": "Morenike",
+  "lastName": "Ogunleye",
+  "gender": "FEMALE",
+  "birthDate": "2026-10-01",
+  "hometown": "Lagos",
+  "nameMeaning": "One I found to cherish"
+}
+
+### Validation error example (400): firstName missing
+POST {{base}}/families/{{family}}/persons
+Content-Type: application/json
+
+{ "lastName": "Ogunleye" }
+
+### Rule error example (422): Ireoluwa cannot be Pa Adewale's parent
+POST {{base}}/families/{{family}}/relationships
+Content-Type: application/json
+
+{ "fromPersonId": "{{ire}}", "toPersonId": "{{adewale}}", "type": "PARENT_OF" }
+
+### Create a new, empty family
+POST {{base}}/families
+Content-Type: application/json
+
+{ "name": "Adeyemi family" }

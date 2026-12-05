@@ -1,0 +1,39 @@
+# Values like ${DB_URL:default} read an environment variable, or use the default after ":".
+# Locally the defaults match docker-compose.yml. On Render you set the real values.
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: iran-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/iran}
+    username: ${DB_USERNAME:iran}
+    password: ${DB_PASSWORD:iran}
+    hikari:
+      maximum-pool-size: 5   # small pool: free databases allow few connections
+  jpa:
+    open-in-view: false      # no lazy-loading surprises in controllers
+    hibernate:
+      ddl-auto: validate     # Flyway owns the schema; Hibernate only checks it matches
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+
+iran:
+  cors:
+    # Comma-separated. Add your Flutter web URL when you deploy it.
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5000,http://localhost:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
