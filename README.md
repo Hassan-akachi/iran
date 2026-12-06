@@ -1,80 +1,127 @@
-# Ìran API (v0.1)
+# Ìran API (v0.2)
 
 Spring Boot backend for **Ìran**, a private family-tree app: lineage, memories, health history and events.
-This is v0.1: families, people, relationships, the tree graph, and "how are we related?".
+
+- **v0.1:** families, people, relationships, the tree graph, "how are we related?"
+- **v0.2:** accounts (JWT login), family roles, permission checks on every endpoint, invites
 
 ## Run it locally
 
-You need **Java 21**, **Maven 3.9+** and **Docker**.
+You need **Java 21**, **Maven 3.9+** and PostgreSQL 13+ (via Docker, or installed locally).
 
 ```bash
-docker compose up -d          # starts PostgreSQL on localhost:5432
-mvn spring-boot:run           # starts the API on http://localhost:8080
-mvn test                      # runs the unit tests
+docker compose up -d          # PostgreSQL on localhost:5432 (or use your local Postgres)
+mvn test                      # unit tests (stop the app first)
+mvn spring-boot:run           # API on http://localhost:8080
 ```
 
-On startup Flyway creates the tables (`V1__init.sql`) and loads the demo **Ogunleye family** (`V2__seed_demo_family.sql`).
+Flyway creates the tables and loads the demo data on startup:
 
-- Swagger UI: http://localhost:8080/swagger-ui.html
-- Health check: http://localhost:8080/actuator/health
-- Ready-made requests: `requests.http`
+- `V1`: the schema
+- `V2`: the Ogunleye family
+- `V3`: accounts, members, invites, and a demo login
 
-Optional: run `mvn wrapper:wrapper` once to add `./mvnw`, so others can build without installing Maven.
+**Demo login:** `demo@iran.app` / `Ogunleye2026!`. It is the OWNER of the Ogunleye family, linked to Tolulope on the tree.
+
+Other useful links:
+
+- **Swagger UI:** http://localhost:8080/swagger-ui.html. Call `/auth/login`, click **Authorize**, then paste the `accessToken`.
+- **`requests.http`:** a full walkthrough from login to invite to accept, with a second account.
+
+## How login works
+
+```
+1. POST /auth/login           → { accessToken (15 min), refreshToken (30 days) }
+2. Every request              → header  Authorization: Bearer <accessToken>
+3. Access token expired (401) → POST /auth/refresh with the refreshToken → a NEW pair
+4. Log out                    → POST /auth/logout with the refreshToken
+```
+
+- **Access token:** a signed JWT (HS256). Its `sub` claim is the user id. The API validates it on every request and keeps no server-side session.
+- **Refresh token:** 256 random bits. Only its SHA-256 hash is stored. Each one works **once** (rotation). If a used token is presented again, it was probably stolen, so the user is logged out everywhere (reuse detection).
+- **Passwords:** hashed with BCrypt. Login gives the same message, and takes the same time, for an unknown email and a wrong password. That stops attackers from finding out which emails have accounts.
+
+## Roles (per family)
+
+| Role | Can do |
+|---|---|
+| VIEWER | See the tree, people, members |
+| CONTRIBUTOR | + add memories (coming next) |
+| EDITOR | + add, edit and delete people and relationships |
+| ADMIN | + invite, change roles of editors and below, remove members |
+| OWNER | + manage admins, delete the family (one per family) |
+
+The rules are in `member/MembershipRules.java` (pure Java, fully unit-tested):
+
+- Nobody can become OWNER through an invite or a role change.
+- Only the OWNER can create, promote or demote ADMINs.
+- Nobody can change their own role.
+- Anyone except the owner can leave a family.
+- **Non-members get 404, not 403**, so outsiders can't even tell that a family exists.
 
 ## Endpoints
 
-| Method | Path | What it does |
+| Method | Path | Who |
 |---|---|---|
-| POST | `/api/v1/families` | Create a family |
-| GET | `/api/v1/families/{id}` | Get a family |
-| GET | `/api/v1/families/{id}/graph` | All people (with generation numbers) and relationships, for the tree screen |
-| GET | `/api/v1/families/{id}/kinship?from=&to=` | "How are we related?", with the path between them |
-| POST | `/api/v1/families/{id}/persons` | Add a person |
-| GET / PUT / DELETE | `/api/v1/families/{id}/persons/{personId}` | Read, update, delete a person |
-| POST | `/api/v1/families/{id}/relationships` | Link two people (`PARENT_OF` or `SPOUSE_OF`) |
-| DELETE | `/api/v1/families/{id}/relationships/{relId}` | Remove a link |
+| POST | `/api/v1/auth/register`, `/login`, `/refresh`, `/logout` | anyone |
+| GET | `/api/v1/me` | logged in |
+| GET / POST | `/api/v1/families` | my families / create one (you become OWNER) |
+| GET / DELETE | `/api/v1/families/{id}` | VIEWER / OWNER |
+| GET | `/api/v1/families/{id}/graph` | VIEWER |
+| GET | `/api/v1/families/{id}/kinship?from=&to=` | VIEWER |
+| GET / POST | `/api/v1/families/{id}/persons` | VIEWER / EDITOR |
+| GET / PUT / DELETE | `/api/v1/families/{id}/persons/{personId}` | VIEWER / EDITOR / EDITOR |
+| POST / DELETE | `/api/v1/families/{id}/relationships[/{relId}]` | EDITOR |
+| GET | `/api/v1/families/{id}/members` | VIEWER |
+| PATCH / DELETE | `/api/v1/families/{id}/members/{memberId}` | ADMIN (DELETE yourself = leave) |
+| PUT | `/api/v1/families/{id}/members/me/person` | VIEWER ("that's me on the tree") |
+| GET / POST | `/api/v1/families/{id}/invites` | ADMIN |
+| DELETE | `/api/v1/families/{id}/invites/{inviteId}` | ADMIN (revoke) |
+| GET | `/api/v1/invites/{code}` | logged in (preview) |
+| POST | `/api/v1/invites/{code}/accept` | logged in |
 
 ## How the code is organised
 
-A **modular monolith**: one app, one package per area of the product.
-
 ```
 com.iran
-├── common/        errors (ProblemDetail JSON), CORS
-├── family/        Family entity, /graph and /kinship endpoints
-├── person/        Person entity, CRUD
-├── relationship/  Relationship entity, family rules (no cycles, max 2 parents)
-└── kinship/       pure-Java graph algorithms (no Spring) → easy to unit test
+├── auth/          users, login, JWT + refresh tokens, SecurityConfig
+├── member/        roles, membership rules, FamilyAccess (the permission check)
+├── invite/        invite codes, accept with row locking
+├── family/        families, /graph, /kinship
+├── person/        people on the tree
+├── relationship/  links between people + family rules
+├── kinship/       pure-Java graph algorithms
+└── common/        errors (ProblemDetail), CORS, Swagger
 ```
-
-Each area follows the same layers: **Controller** (HTTP) → **Service** (rules, transactions) → **Repository** (database).
 
 ## Key engineering decisions
 
-- **A family is a graph, not a tree.** Only two edge types are stored (`PARENT_OF`, `SPOUSE_OF`). Words like "aunt" or "first cousin once removed" are calculated, never stored, so they can't go out of sync.
-- **Kinship uses breadth-first search.** It finds each person's ancestors with their distance, picks the closest shared ancestor, and turns `(generations up, generations down)` into a word. A second BFS returns the shortest path between the two people.
-- **Cycle detection on insert.** Before saving `A PARENT_OF B`, a BFS checks that A isn't already B's descendant.
-- **Generations are computed.** A child sits one generation below their parents. A married-in spouse takes their partner's generation.
-- **Two queries per tree load.** The graph endpoint loads all people and all relationships at once and builds the graph in memory. That avoids the N+1 query problem.
-- **Flyway owns the schema.** Hibernate only validates it (`ddl-auto: validate`).
-- **Optimistic locking** (`@Version`) on people. Two relatives editing the same person get a 409 instead of silently overwriting each other.
-- **Consistent errors.** All errors use RFC 9457 `ProblemDetail`: 400 for validation, 404 for not found, 409 for conflicts, 422 for broken family rules.
+**Tree and data**
+- **A family is a graph, not a tree.** Only `PARENT_OF` and `SPOUSE_OF` are stored. Words like "aunt" are calculated with breadth-first search over a lowest common ancestor.
+- **Cycle detection on insert**, so nobody becomes their own ancestor.
+- **Two queries per tree load**, joined in memory, to avoid N+1 queries.
+- **Flyway owns the schema.** Hibernate only validates it.
+- **Optimistic locking** (`@Version`) on people, and consistent RFC 9457 errors.
+
+**Security**
+- **Authentication vs authorization.** Spring Security answers *who are you?* (JWT). `FamilyAccess.require(familyId, role)` answers *what may you do in this family?*.
+- **Pessimistic locking on invite accept.** `SELECT … FOR UPDATE` stops two people using a single-use code at the same moment, which would otherwise be a race condition.
+- **Invite codes** look like `K7MQ-4XPA`: no 0/O/1/I/L, easy to read out over the phone or WhatsApp.
 
 ## Deploy (free)
 
-1. **Database: [Neon](https://neon.com).** Create a project and copy the connection details. In the JDBC URL, keep `?sslmode=require`.
-2. **API: [Render](https://render.com).** Create a new Web Service from this GitHub repo, choose the Docker runtime, and set these environment variables:
+1. **Database: [Neon](https://neon.com).** Copy the connection details. Keep `?sslmode=require` in the JDBC URL.
+2. **API: [Render](https://render.com).** Create a Web Service from this repo with the Docker runtime and this health check path: `/actuator/health`. Set these environment variables:
    - `DB_URL` = `jdbc:postgresql://<neon-host>/<db>?sslmode=require`
-   - `DB_USERNAME`, `DB_PASSWORD`
-   - `CORS_ORIGINS` = your Flutter web URL
-   - Health check path: `/actuator/health`
+   - `DB_USERNAME` and `DB_PASSWORD`
+   - `JWT_SECRET`: a long random value, for example from `openssl rand -base64 48`. Never commit it.
+   - `CORS_ORIGINS`: your Flutter web URL
 3. The free instance sleeps after 15 minutes idle. The first request after that takes about a minute.
 
-## What's next (v0.1 → v0.2)
+## What's next
 
-- [ ] Integration tests with Testcontainers (real Postgres)
-- [ ] Sign-up and login with Spring Security and JWT
-- [ ] Family members and roles (OWNER, ADMIN, EDITOR, CONTRIBUTOR, VIEWER), and permission checks on every endpoint
-- [ ] Invites with expiring codes
+- [ ] Integration tests with Testcontainers and `spring-security-test`
+- [ ] Rate limiting on login and invite accept (Bucket4j)
 - [ ] Nuclear and extended view endpoints
+- [ ] Memories (personal, generation, whole family) with photo upload
 - [ ] GitHub Actions: run `mvn test` on every pull request

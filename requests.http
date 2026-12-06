@@ -1,4 +1,5 @@
-### Try the API from IntelliJ (click the ▶ next to each request) or VS Code "REST Client".
+### Try the API from IntelliJ: click ▶ next to each request, top to bottom.
+### Run "Log in" first: its script saves the token, and every other request sends it.
 @base = http://localhost:8080/api/v1
 @family = 11111111-1111-1111-1111-111111111111
 @tolu = a0000000-0000-0000-0000-000000000008
@@ -6,43 +7,121 @@
 @kunle = a0000000-0000-0000-0000-000000000006
 @ire = a0000000-0000-0000-0000-000000000014
 @adewale = a0000000-0000-0000-0000-000000000001
+@bisi = a0000000-0000-0000-0000-000000000005
 
-### The whole tree (what the Flutter tree screen loads)
+### ---------- AUTH ----------
+
+### Log in as the demo owner (demo@iran.app / Ogunleye2026!)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@iran.app", "password": "Ogunleye2026!" }
+
+> {%
+    client.global.set("token", response.body.accessToken);
+    client.global.set("refresh", response.body.refreshToken);
+%}
+
+### Who am I?
+GET {{base}}/me
+Authorization: Bearer {{}}
+token
+### No token → 401
+GET {{base}}/families
+
+### Swap the refresh token for a new pair (rotation: the old one stops working)
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refresh}}" }
+
+> {%
+    client.global.set("token", response.body.accessToken);
+    client.global.set("refresh", response.body.refreshToken);
+%}
+
+### ---------- FAMILIES & TREE ----------
+
+### My families (with my role)
+GET {{base}}/families
+Authorization: Bearer {{token}}
+
+### The whole tree
 GET {{base}}/families/{{family}}/graph
+Authorization: Bearer {{token}}
 
 ### How is Ayomide related to Tolulope?  → "first cousin"
 GET {{base}}/families/{{family}}/kinship?from={{tolu}}&to={{ayomide}}
+Authorization: Bearer {{token}}
 
 ### How is Akinkunle related to Tolulope?  → "aunt's husband"
 GET {{base}}/families/{{family}}/kinship?from={{tolu}}&to={{kunle}}
+Authorization: Bearer {{token}}
 
-### Add a new baby
+### List people
+GET {{base}}/families/{{family}}/persons
+Authorization: Bearer {{token}}
+
+### Add a new baby (needs EDITOR)
 POST {{base}}/families/{{family}}/persons
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{
-  "firstName": "Morenike",
-  "lastName": "Ogunleye",
-  "gender": "FEMALE",
-  "birthDate": "2026-10-01",
-  "hometown": "Lagos",
-  "nameMeaning": "One I found to cherish"
-}
+{ "firstName": "Morenike", "lastName": "Ogunleye", "gender": "FEMALE", "birthDate": "2026-10-01" }
 
-### Validation error example (400): firstName missing
-POST {{base}}/families/{{family}}/persons
-Content-Type: application/json
-
-{ "lastName": "Ogunleye" }
-
-### Rule error example (422): Ireoluwa cannot be Pa Adewale's parent
+### Rule error (422): Ireoluwa cannot be Pa Adewale's parent
 POST {{base}}/families/{{family}}/relationships
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "fromPersonId": "{{ire}}", "toPersonId": "{{adewale}}", "type": "PARENT_OF" }
 
-### Create a new, empty family
-POST {{base}}/families
+### ---------- MEMBERS & INVITES ----------
+
+### Who has access to this family?
+GET {{base}}/families/{{family}}/members
+Authorization: Bearer {{token}}
+
+### Invite Aunt Bisi as an EDITOR (needs ADMIN). Saves the code for the next steps.
+POST {{base}}/families/{{family}}/invites
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "name": "Adeyemi family" }
+{ "role": "EDITOR", "personId": "{{bisi}}", "expiresInDays": 7 }
+
+> {% client.global.set("inviteCode", response.body.code); %}
+
+### Register a second account (Aunt Bisi) — saves HER token as "token2"
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{ "email": "bisi@example.com", "password": "Bisi12345!", "displayName": "Olabisi Bello" }
+
+> {% client.global.set("token2", response.body.accessToken); %}
+
+### Bisi is not a member yet → 404
+GET {{base}}/families/{{family}}/graph
+Authorization: Bearer {{token2}}
+
+### Bisi previews the invite
+GET {{base}}/invites/{{inviteCode}}
+Authorization: Bearer {{token2}}
+
+### Bisi accepts: she joins as EDITOR and is linked to "Dr. Olabisi" on the tree
+POST {{base}}/invites/{{inviteCode}}/accept
+Authorization: Bearer {{token2}}
+
+### Now Bisi can see the tree
+GET {{base}}/families/{{family}}/graph
+Authorization: Bearer {{token2}}
+
+### Bisi (EDITOR) tries to invite someone → 403
+POST {{base}}/families/{{family}}/invites
+Authorization: Bearer {{token2}}
+Content-Type: application/json
+
+{ "role": "VIEWER" }
+
+### Accepting the single-use code again → 422 (used up)
+POST {{base}}/invites/{{inviteCode}}/accept
+Authorization: Bearer {{token2}}

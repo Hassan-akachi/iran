@@ -32,6 +32,12 @@ public class PersonService {
     }
 
     @Transactional(readOnly = true)
+    public List<Person> list(UUID familyId) {
+        if (!families.existsById(familyId)) throw new NotFoundException("Family " + familyId + " not found");
+        return persons.findByFamilyIdOrderByBirthDateAsc(familyId);
+    }
+
+    @Transactional(readOnly = true)
     public Person get(UUID familyId, UUID personId) {
         return persons.findByIdAndFamilyId(personId, familyId)
                 .orElseThrow(() -> new NotFoundException("Person " + personId + " not found in this family"));
@@ -72,13 +78,6 @@ public class PersonService {
         p.setOccupation(blankToNull(req.occupation()));
         p.setNameMeaning(blankToNull(req.nameMeaning()));
     }
-
-    @Transactional(readOnly = true)
-    public List<Person> list(UUID familyId) {
-        if (!families.existsById(familyId)) throw new NotFoundException("Family " + familyId + " not found");
-        return persons.findByFamilyIdOrderByBirthDateAsc(familyId);
-    }
-
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
