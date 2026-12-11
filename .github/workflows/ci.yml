@@ -1,0 +1,23 @@
+# Runs the tests on every push and pull request. In Render → Settings, set
+# "Auto-Deploy" to "After CI Checks Pass" so a red build never reaches production.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven            # reuse downloaded libraries between runs
+
+      - name: Build and test
+        run: mvn -B -ntp verify

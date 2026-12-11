@@ -8,7 +8,8 @@
 @ire = a0000000-0000-0000-0000-000000000014
 @adewale = a0000000-0000-0000-0000-000000000001
 @bisi = a0000000-0000-0000-0000-000000000005
-
+@token = eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJpcmFuIiwibmFtZSI6IlRvbHVsb3BlIE9ndW5sZXllIiwic3ViIjoiMjIyMjIyMjItMjIyMi0yMjIyLTIyMjItMjIyMjIyMjIyMjIyIiwiZXhwIjoxNzk3MDI1Mjk4LCJpYXQiOjE3OTcwMjQzOTh9.x2TW6-TG19VA4MSUYxzvoPuU83ClELwZRzzoFsnkpe0
+@cursor = MjAyNi0xMi0wOVQyMToyMTo1MC42Mzc5NjlafGIwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwNA
 ### ---------- AUTH ----------
 
 ### Log in as the demo owner (demo@iran.app / Ogunleye2026!)
@@ -24,8 +25,8 @@ Content-Type: application/json
 
 ### Who am I?
 GET {{base}}/me
-Authorization: Bearer {{}}
-token
+Authorization: Bearer {{token}}
+
 ### No token → 401
 GET {{base}}/families
 
@@ -125,3 +126,53 @@ Content-Type: application/json
 ### Accepting the single-use code again → 422 (used up)
 POST {{base}}/invites/{{inviteCode}}/accept
 Authorization: Bearer {{token2}}
+
+### ---------- MEMORIES (v0.3) — run "Log in" first ----------
+
+### Generation albums: one card per generation
+GET {{base}}/families/{{family}}/generations
+Authorization: Bearer {{token}}
+
+### Feed, first page of 2 (saves the cursor)
+GET {{base}}/families/{{family}}/memories?size=2
+Authorization: Bearer {{token}}
+
+> {% client.global.set("cursor", response.body.nextCursor); %}
+
+### Next page, using the cursor
+GET {{base}}/families/{{family}}/memories?size=2&cursor={{cursor}}
+Authorization: Bearer {{token}}
+
+### Generation 2's album
+GET {{base}}/families/{{family}}/memories?scope=GENERATION&generation=2
+Authorization: Bearer {{token}}
+
+### Memories that tag Tolulope (his profile tab)
+GET {{base}}/families/{{family}}/memories?personId={{tolu}}
+Authorization: Bearer {{token}}
+
+### Add a family memory. Run it twice with the same Idempotency-Key: 201 first, then 200 with the SAME id.
+POST {{base}}/families/{{family}}/memories
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: demo-key-001
+
+{
+  "scope": "FAMILY",
+  "title": "Pa Adewale's 100th birthday remembrance",
+  "story": "We gathered in Ogbomoso to remember him with his favourite amala and ewedu.",
+  "memoryDate": "2026-03-14",
+  "place": "Ogbomoso",
+  "personIds": ["{{adewale}}"]
+}
+
+### Rule error (422): generation 9 doesn't exist on this tree
+POST {{base}}/families/{{family}}/memories
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "scope": "GENERATION", "generation": 9, "title": "Wrong generation" }
+
+### Photo upload step 1: get a signature (needs CLOUDINARY_* set, else 422)
+POST {{base}}/families/{{family}}/memories/upload-signature
+Authorization: Bearer {{token}}

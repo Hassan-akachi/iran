@@ -20,6 +20,8 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        # Lazy collections (e.g. tagged people) for up to 50 parents load in ONE query: avoids N+1.
+        default_batch_fetch_size: 50
   flyway:
     enabled: true
 
@@ -29,6 +31,11 @@ iran:
     secret: ${JWT_SECRET:dev-only-secret-change-me-in-production-0123456789}
     access-ttl: ${JWT_ACCESS_TTL:15m}
     refresh-ttl: ${JWT_REFRESH_TTL:30d}
+  cloudinary:
+    # From cloudinary.com → Dashboard. Leave empty to run without photo uploads.
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
   cors:
     # Comma-separated. Add your Flutter web URL when you deploy it.
     allowed-origins: ${CORS_ORIGINS:http://localhost:5000,http://localhost:8081}

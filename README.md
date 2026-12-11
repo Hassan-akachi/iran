@@ -1,9 +1,12 @@
-# Ìran API (v0.2)
+# Ìran API (v0.3)
+
+**Live:** https://iran-9y74.onrender.com/swagger-ui.html · demo login `demo@iran.app` / `Ogunleye2026!`
 
 Spring Boot backend for **Ìran**, a private family-tree app: lineage, memories, health history and events.
 
 - **v0.1:** families, people, relationships, the tree graph, "how are we related?"
 - **v0.2:** accounts (JWT login), family roles, permission checks on every endpoint, invites
+- **v0.3:** memories library (personal, generation, whole family) with photo, video and voice-note uploads, cursor pagination, idempotent creates, CI
 
 ## Run it locally
 
@@ -79,6 +82,12 @@ The rules are in `member/MembershipRules.java` (pure Java, fully unit-tested):
 | DELETE | `/api/v1/families/{id}/invites/{inviteId}` | ADMIN (revoke) |
 | GET | `/api/v1/invites/{code}` | logged in (preview) |
 | POST | `/api/v1/invites/{code}/accept` | logged in |
+| GET | `/api/v1/families/{id}/memories?scope=&generation=&personId=&year=&cursor=&size=` | VIEWER |
+| GET | `/api/v1/families/{id}/memories/{memoryId}` | VIEWER |
+| POST | `/api/v1/families/{id}/memories` (optional `Idempotency-Key` header) | CONTRIBUTOR |
+| PUT / DELETE | `/api/v1/families/{id}/memories/{memoryId}` | creator, or EDITOR |
+| POST | `/api/v1/families/{id}/memories/upload-signature` | CONTRIBUTOR |
+| GET | `/api/v1/families/{id}/generations` | VIEWER (album cards) |
 
 ## How the code is organised
 
@@ -90,6 +99,8 @@ com.iran
 ├── family/        families, /graph, /kinship
 ├── person/        people on the tree
 ├── relationship/  links between people + family rules
+├── memory/        memories, feed query, cursor, idempotency keys
+├── media/         Cloudinary signing and delivery URLs
 ├── kinship/       pure-Java graph algorithms
 └── common/        errors (ProblemDetail), CORS, Swagger
 ```
@@ -108,6 +119,37 @@ com.iran
 - **Pessimistic locking on invite accept.** `SELECT … FOR UPDATE` stops two people using a single-use code at the same moment, which would otherwise be a race condition.
 - **Invite codes** look like `K7MQ-4XPA`: no 0/O/1/I/L, easy to read out over the phone or WhatsApp.
 
+**Memories (v0.3)**
+- **Cursor (keyset) pagination.** The next page is *"older than the last item I saw"* (`created_at`, `id`), not OFFSET. It doesn't slow down deep in the feed, and nothing shifts or duplicates when new memories are posted. The index `(family_id, created_at DESC, id DESC)` matches the ORDER BY exactly.
+- **Idempotency-Key on create.** A retry after a network drop returns the same memory (200) instead of a duplicate. A `UNIQUE(user_id, key)` constraint resolves two simultaneous retries.
+- **No N+1 queries on the feed.** One query fetches the page, one fetches all its media (`IN (...)`), one fetches the creators, and the tagged people load in batches (`default_batch_fetch_size`).
+- **Database CHECK constraints back up the Java rules.** For example, a GENERATION memory must have a generation number, and other kinds must not.
+- **Deleting a memory doesn't delete its files from Cloudinary yet.** That becomes a background job with RabbitMQ in Phase 3, so users don't wait on a slow external call.
+
+## Memories and uploads
+
+Three kinds of memory:
+
+- **PERSONAL:** about tagged people. At least one person must be tagged.
+- **GENERATION:** a shared album for one generation number.
+- **FAMILY:** for the whole family.
+
+**Uploading a photo goes straight from the app to Cloudinary** (direct-to-storage, like S3 pre-signed URLs):
+
+1. The app calls `POST /memories/upload-signature`. The API checks the user's role and returns a signature for the family's folder `iran/<familyId>`.
+2. The app uploads the file to the returned `uploadUrl`, sending `api_key`, `timestamp`, `folder` and `signature`.
+3. Cloudinary returns a `public_id`. The app sends it in `media: [{ "publicId": "...", "kind": "PHOTO" }]` when it creates the memory.
+4. The API accepts only `publicId`s inside that family's folder, and builds the delivery and thumbnail URLs itself.
+
+Why upload this way: files never pass through our 512 MB server, and the Cloudinary secret never leaves the server.
+
+**Cloudinary setup:**
+
+1. Create a free account at cloudinary.com.
+2. Copy the cloud name, API key and API secret into `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`. Locally they go in your run configuration; in production, in Render.
+
+Without these variables, everything except uploads still works.
+
 ## Deploy (free)
 
 1. **Database: [Neon](https://neon.com).** Copy the connection details. Keep `?sslmode=require` in the JDBC URL.
@@ -123,5 +165,6 @@ com.iran
 - [ ] Integration tests with Testcontainers and `spring-security-test`
 - [ ] Rate limiting on login and invite accept (Bucket4j)
 - [ ] Nuclear and extended view endpoints
-- [ ] Memories (personal, generation, whole family) with photo upload
-- [ ] GitHub Actions: run `mvn test` on every pull request
+- [x] GitHub Actions CI (`.github/workflows/ci.yml`). In Render → Settings, set Auto-Deploy to **After CI Checks Pass**
+- [ ] Calendar: birthdays, anniversaries, remembrance days, events with RSVP
+- [ ] Background jobs: thumbnail cleanup, reminders (RabbitMQ)
