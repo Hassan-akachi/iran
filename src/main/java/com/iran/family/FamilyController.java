@@ -1,6 +1,6 @@
 package com.iran.family;
 
-import com.iran.family.FamilyDtos.CreateFamilyRequest;
+import com.iran.family.FamilyDtos.FamilyRequest;
 import com.iran.family.FamilyDtos.GraphResponse;
 import com.iran.family.FamilyDtos.MyFamilyResponse;
 import com.iran.kinship.KinshipResult;
@@ -41,8 +41,14 @@ public class FamilyController {
     /** Anyone logged in can start a family; they become its OWNER. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public MyFamilyResponse create(@Valid @RequestBody CreateFamilyRequest request) {
-        return families.create(request.name());
+    public MyFamilyResponse create(@Valid @RequestBody FamilyRequest request) {
+        return families.create(request);
+    }
+
+    /** Edit the family's details (ADMIN+). */
+    @PutMapping("/{familyId}")
+    public MyFamilyResponse update(@PathVariable UUID familyId, @Valid @RequestBody FamilyRequest request) {
+        return families.update(familyId, request);
     }
 
     @GetMapping("/{familyId}")

@@ -1,14 +1,17 @@
-# Runs the tests on every push and pull request. In Render → Settings, set
+# Runs the backend tests on every push and pull request. In Render → Settings, set
 # "Auto-Deploy" to "After CI Checks Pass" so a red build never reaches production.
+#
+# This file must sit at the TOP of your GitHub repo: <repo>/.github/workflows/ci.yml
+# It works whether the backend is the repo root or an "iran-backend" folder inside it.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
 
 jobs:
-  test:
+  backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,4 +23,6 @@ jobs:
           cache: maven            # reuse downloaded libraries between runs
 
       - name: Build and test
-        run: mvn -B -ntp verify
+        run: |
+          if [ -d iran-backend ]; then cd iran-backend; fi
+          mvn -B -ntp verify

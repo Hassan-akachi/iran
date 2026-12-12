@@ -8,8 +8,7 @@
 @ire = a0000000-0000-0000-0000-000000000014
 @adewale = a0000000-0000-0000-0000-000000000001
 @bisi = a0000000-0000-0000-0000-000000000005
-@token = eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJpcmFuIiwibmFtZSI6IlRvbHVsb3BlIE9ndW5sZXllIiwic3ViIjoiMjIyMjIyMjItMjIyMi0yMjIyLTIyMjItMjIyMjIyMjIyMjIyIiwiZXhwIjoxNzk3MDI1Mjk4LCJpYXQiOjE3OTcwMjQzOTh9.x2TW6-TG19VA4MSUYxzvoPuU83ClELwZRzzoFsnkpe0
-@cursor = MjAyNi0xMi0wOVQyMToyMTo1MC42Mzc5NjlafGIwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwNA
+
 ### ---------- AUTH ----------
 
 ### Log in as the demo owner (demo@iran.app / Ogunleye2026!)

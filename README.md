@@ -1,4 +1,4 @@
-# Ìran API (v0.3)
+# Ìran API (v0.4)
 
 **Live:** https://iran-9y74.onrender.com/swagger-ui.html · demo login `demo@iran.app` / `Ogunleye2026!`
 
@@ -6,6 +6,7 @@ Spring Boot backend for **Ìran**, a private family-tree app: lineage, memories,
 
 - **v0.1:** families, people, relationships, the tree graph, "how are we related?"
 - **v0.2:** accounts (JWT login), family roles, permission checks on every endpoint, invites
+- **v0.4:** richer profiles (middle name, place of birth, biography, education, photo, phone, address, social links, explicit living status) and family details (description, origin, motto, logo)
 - **v0.3:** memories library (personal, generation, whole family) with photo, video and voice-note uploads, cursor pagination, idempotent creates, CI
 
 ## Run it locally
@@ -30,6 +31,16 @@ Other useful links:
 
 - **Swagger UI:** http://localhost:8080/swagger-ui.html. Call `/auth/login`, click **Authorize**, then paste the `accessToken`.
 - **`requests.http`:** a full walkthrough from login to invite to accept, with a second account.
+
+## People are not accounts
+
+A **person** is someone on the tree. A **user** is a login. They're separate tables on purpose:
+
+- You can add your great-grandfather, or a baby born yesterday, and connect them to parents and children. Neither ever needs an account.
+- When a relative joins later, their account **claims** their existing profile. There are two ways:
+  1. An admin creates an invite for that person (`POST /invites` with `personId`). Accepting it links the account to the profile automatically.
+  2. A member taps "That's me" (`PUT /families/{id}/members/me/person`).
+- Claiming is the merge. Nothing is copied or lost: the relationships and memories already on the profile stay, and the account simply points at it. A profile can be claimed by only one account (`UNIQUE (family_id, person_id)`).
 
 ## How login works
 
@@ -78,6 +89,8 @@ The rules are in `member/MembershipRules.java` (pure Java, fully unit-tested):
 | GET | `/api/v1/families/{id}/members` | VIEWER |
 | PATCH / DELETE | `/api/v1/families/{id}/members/{memberId}` | ADMIN (DELETE yourself = leave) |
 | PUT | `/api/v1/families/{id}/members/me/person` | VIEWER ("that's me on the tree") |
+| PUT | `/api/v1/families/{id}` | ADMIN (name, description, origin, motto, logo) |
+| POST | `/api/v1/families/{id}/uploads/signature` | CONTRIBUTOR (any upload: photos, profile pictures, logos) |
 | GET / POST | `/api/v1/families/{id}/invites` | ADMIN |
 | DELETE | `/api/v1/families/{id}/invites/{inviteId}` | ADMIN (revoke) |
 | GET | `/api/v1/invites/{code}` | logged in (preview) |
@@ -118,6 +131,11 @@ com.iran
 - **Authentication vs authorization.** Spring Security answers *who are you?* (JWT). `FamilyAccess.require(familyId, role)` answers *what may you do in this family?*.
 - **Pessimistic locking on invite accept.** `SELECT … FOR UPDATE` stops two people using a single-use code at the same moment, which would otherwise be a race condition.
 - **Invite codes** look like `K7MQ-4XPA`: no 0/O/1/I/L, easy to read out over the phone or WhatsApp.
+
+**Profiles (v0.4)**
+- **Social links are normalised and checked on the server.** A username like `@tolu` becomes `https://www.instagram.com/tolu`, and a WhatsApp number becomes `https://wa.me/234…`. Anything that isn't http(s) is rejected (`javascript:` links would be stored XSS). A database CHECK enforces the same rule.
+- **`is_living` is explicit.** Someone can be known to have died without a known date. The rule "has a death date → not living" is enforced in both Java and a CHECK constraint.
+- **Profile photos and logos store the Cloudinary `public_id`.** The server builds the URL itself: a face-centred square crop for people (`g_face`), fit-inside for logos.
 
 **Memories (v0.3)**
 - **Cursor (keyset) pagination.** The next page is *"older than the last item I saw"* (`created_at`, `id`), not OFFSET. It doesn't slow down deep in the feed, and nothing shifts or duplicates when new memories are posted. The index `(family_id, created_at DESC, id DESC)` matches the ORDER BY exactly.

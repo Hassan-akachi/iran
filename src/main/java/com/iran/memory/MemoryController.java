@@ -67,8 +67,11 @@ public class MemoryController {
         service.delete(familyId, memoryId);
     }
 
-    /** Step 1 of a photo upload: get a signature, then upload straight to Cloudinary. */
-    @PostMapping("/memories/upload-signature")
+    /**
+     * Step 1 of any upload (memory photos, profile photos, family logo): get a signature,
+     * then upload straight to Cloudinary. Both paths do the same thing.
+     */
+    @PostMapping({"/uploads/signature", "/memories/upload-signature"})
     public UploadSignature uploadSignature(@PathVariable UUID familyId) {
         return service.uploadSignature(familyId);
     }

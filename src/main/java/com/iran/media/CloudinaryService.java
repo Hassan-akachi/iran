@@ -77,6 +77,18 @@ public class CloudinaryService {
         };
     }
 
+    /** Square 400 px crop centred on the face, for profile photos. */
+    public String avatarUrl(String publicId) {
+        requireEnabled();
+        return "https://res.cloudinary.com/" + props.cloudName() + "/image/upload/c_fill,g_face,w_400,h_400,f_auto,q_auto/" + publicId;
+    }
+
+    /** Fits inside 400×400 without cropping, for family logos. */
+    public String logoUrl(String publicId) {
+        requireEnabled();
+        return "https://res.cloudinary.com/" + props.cloudName() + "/image/upload/c_fit,w_400,h_400,f_auto,q_auto/" + publicId;
+    }
+
     private void requireEnabled() {
         if (!props.enabled()) {
             throw new DomainRuleException("Media uploads are not configured on this server (set CLOUDINARY_* variables)");

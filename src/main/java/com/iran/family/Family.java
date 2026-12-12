@@ -23,6 +23,25 @@ public class Family {
     @Column(nullable = false, length = 120)
     private String name;
 
+    /** "A family" can be a clan, a lineage or one household. */
+    @Column(length = 2000)
+    private String description;
+
+    @Column(name = "origin_location", length = 160)
+    private String originLocation;
+
+    @Column(length = 200)
+    private String motto;
+
+    @Column(name = "logo_public_id", length = 255)
+    private String logoPublicId;
+
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    @Column(name = "created_by")
+    private UUID createdBy;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 

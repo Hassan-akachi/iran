@@ -119,7 +119,7 @@ public class InviteService {
         invite.setUses(invite.getUses() + 1);
 
         Family family = families.findById(invite.getFamilyId()).orElseThrow();
-        return new MyFamilyResponse(family.getId(), family.getName(), member.getRole(), member.getPersonId());
+        return MyFamilyResponse.of(family, member.getRole(), member.getPersonId());
     }
 
     private String uniqueCode() {
