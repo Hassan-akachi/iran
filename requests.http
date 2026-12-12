@@ -175,3 +175,34 @@ Content-Type: application/json
 ### Photo upload step 1: get a signature (needs CLOUDINARY_* set, else 422)
 POST {{base}}/families/{{family}}/memories/upload-signature
 Authorization: Bearer {{token}}
+
+### ---------- CALENDAR & EVENTS (v0.5) — run "Log in" first ----------
+
+### Next 12 months: birthdays, anniversaries, remembrance days and events
+GET {{base}}/families/{{family}}/calendar
+Authorization: Bearer {{token}}
+
+### A specific window (max 400 days)
+GET {{base}}/families/{{family}}/calendar?from=2027-01-01&to=2027-03-31
+Authorization: Bearer {{token}}
+
+### Create a timed event (the offset says which time zone it was set in)
+POST {{base}}/families/{{family}}/events
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "title": "Ireoluwa's 12th birthday party", "type": "BIRTHDAY", "allDay": false,
+  "startsAt": "2027-03-06T15:00:00+01:00", "endsAt": "2027-03-06T19:00:00+01:00", "location": "Yaba, Lagos" }
+
+> {% client.global.set("eventId", response.body.id); %}
+
+### RSVP: going with 2 guests (PUT again to change your answer)
+PUT {{base}}/families/{{family}}/events/{{eventId}}/rsvp
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "status": "GOING", "guests": 2 }
+
+### The seeded reunion with RSVPs
+GET {{base}}/families/{{family}}/events/c0000000-0000-0000-0000-000000000001
+Authorization: Bearer {{token}}

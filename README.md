@@ -1,188 +1,196 @@
-# Ìran API (v0.4)
+# Ìran API
 
-**Live:** https://iran-9y74.onrender.com/swagger-ui.html · demo login `demo@iran.app` / `Ogunleye2026!`
+**A private family-history platform.** Families build their lineage together on an interactive tree, and keep memories, photos and life stories attached to the people in it.
 
-Spring Boot backend for **Ìran**, a private family-tree app: lineage, memories, health history and events.
+This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's built as a modular monolith with JWT authentication, per-family role-based access, graph algorithms for kinship, and direct-to-storage media uploads.
 
-- **v0.1:** families, people, relationships, the tree graph, "how are we related?"
-- **v0.2:** accounts (JWT login), family roles, permission checks on every endpoint, invites
-- **v0.4:** richer profiles (middle name, place of birth, biography, education, photo, phone, address, social links, explicit living status) and family details (description, origin, motto, logo)
-- **v0.3:** memories library (personal, generation, whole family) with photo, video and voice-note uploads, cursor pagination, idempotent creates, CI
+| | |
+|---|---|
+| **Live API** | https://iran-9y74.onrender.com/swagger-ui.html |
+| **Demo login** | `demo@iran.app` / `Ogunleye2026!`. Owner of a sample four-generation family. |
+| **Client** | Flutter app for Android, iOS and web (`iran_app/`) |
 
-## Run it locally
+> The live instance runs on a free tier and sleeps after 15 minutes idle. The first request can take about a minute.
 
-You need **Java 21**, **Maven 3.9+** and PostgreSQL 13+ (via Docker, or installed locally).
+---
+
+## Features
+
+- **Family graph:** people connected by parent and spouse relationships. Generations are computed automatically, and cycles are rejected.
+- **Kinship engine:** "How are we related?" returns the exact term, such as *first cousin once removed* or *aunt's husband*, and the path between two people.
+- **Profiles without accounts:** add ancestors and newborns who will never log in. Relatives claim their profile when they join, and everything already linked stays.
+- **Accounts and security:** JWT access tokens, rotating refresh tokens with reuse detection, BCrypt passwords.
+- **Per-family roles:** Owner, Admin, Editor, Contributor, Viewer, enforced on every endpoint.
+- **Invites:** human-friendly codes (`K7MQ-4XPA`) with expiry, use limits and optional profile linking.
+- **Memories library:** personal, generation and whole-family memories with photos, videos and voice notes. Cursor pagination and idempotent creation.
+- **Rich profiles:** biography, education, place of birth, contact details, social links (normalised and validated), profile photo.
+- **Family details:** description, origin, motto and logo.
+- **Family calendar:** birthdays, wedding anniversaries and remembrance days are computed from the tree, so nobody types them in. They're merged with member-created events (reunions, naming ceremonies, meetings) that have RSVPs and guest counts.
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language and framework | Java 21, Spring Boot 3.5 (Web, Data JPA, Security, Validation, Actuator) |
+| Database | PostgreSQL 16 (Neon in production), Flyway migrations |
+| Authentication | Spring Security OAuth2 Resource Server (JWT, HS256), BCrypt |
+| Media | Cloudinary (signed direct uploads, on-the-fly transformations) |
+| API docs | springdoc-openapi (Swagger UI) |
+| Testing | JUnit 5, AssertJ, Mockito |
+| Delivery | Docker (multi-stage), GitHub Actions CI, Render |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    App[Flutter app<br/>Android · iOS · Web] -->|HTTPS + JWT| API
+    App -->|signed upload| CDN[(Cloudinary)]
+    subgraph API[Spring Boot API]
+        direction TB
+        F[Security filter<br/>JWT validation] --> C[Controllers]
+        C --> A[FamilyAccess<br/>role check]
+        A --> S[Services<br/>rules + transactions]
+        S --> R[Repositories]
+    end
+    R --> DB[(PostgreSQL)]
+    S -. builds URLs .-> CDN
+```
+
+Each product area is its own package: `auth`, `member`, `invite`, `family`, `person`, `relationship`, `kinship`, `memory`, `media`, `common`. Each one follows Controller → Service → Repository. The kinship algorithms and business rules are plain Java with no Spring, so they're fast to unit-test.
+
+### Data model
+
+```mermaid
+erDiagram
+    FAMILIES ||--o{ PERSONS : contains
+    FAMILIES ||--o{ RELATIONSHIPS : contains
+    PERSONS ||--o{ RELATIONSHIPS : "from / to"
+    FAMILIES ||--o{ FAMILY_MEMBERS : has
+    USERS ||--o{ FAMILY_MEMBERS : joins
+    PERSONS |o--o| FAMILY_MEMBERS : "claimed by"
+    FAMILIES ||--o{ INVITES : issues
+    FAMILIES ||--o{ MEMORIES : holds
+    MEMORIES ||--o{ MEMORY_MEDIA : has
+    MEMORIES }o--o{ PERSONS : tags
+    PERSONS ||--o{ PERSON_SOCIAL_LINKS : has
+```
+
+Only two relationship types are stored: `PARENT_OF` and `SPOUSE_OF`. Everything else (siblings, cousins, in-laws) is derived, so it can never go out of sync.
+
+## Getting started
+
+**Prerequisites:** Java 21, Maven 3.9+, and PostgreSQL 13+ (Docker or a local install).
 
 ```bash
-docker compose up -d          # PostgreSQL on localhost:5432 (or use your local Postgres)
-mvn test                      # unit tests (stop the app first)
-mvn spring-boot:run           # API on http://localhost:8080
+git clone <this-repo> && cd iran-backend
+docker compose up -d        # PostgreSQL on localhost:5432
+mvn test                    # unit tests
+mvn spring-boot:run         # API on http://localhost:8080
 ```
 
-Flyway creates the tables and loads the demo data on startup:
+On startup, Flyway creates the schema and seeds a demo family. Open http://localhost:8080/swagger-ui.html, call `POST /api/v1/auth/login` with the demo account, click **Authorize**, and paste the `accessToken`. `requests.http` has a full walkthrough you can run from IntelliJ.
 
-- `V1`: the schema
-- `V2`: the Ogunleye family
-- `V3`: accounts, members, invites, and a demo login
+### Configuration
 
-**Demo login:** `demo@iran.app` / `Ogunleye2026!`. It is the OWNER of the Ogunleye family, linked to Tolulope on the tree.
-
-Other useful links:
-
-- **Swagger UI:** http://localhost:8080/swagger-ui.html. Call `/auth/login`, click **Authorize**, then paste the `accessToken`.
-- **`requests.http`:** a full walkthrough from login to invite to accept, with a second account.
-
-## People are not accounts
-
-A **person** is someone on the tree. A **user** is a login. They're separate tables on purpose:
-
-- You can add your great-grandfather, or a baby born yesterday, and connect them to parents and children. Neither ever needs an account.
-- When a relative joins later, their account **claims** their existing profile. There are two ways:
-  1. An admin creates an invite for that person (`POST /invites` with `personId`). Accepting it links the account to the profile automatically.
-  2. A member taps "That's me" (`PUT /families/{id}/members/me/person`).
-- Claiming is the merge. Nothing is copied or lost: the relationships and memories already on the profile stay, and the account simply points at it. A profile can be claimed by only one account (`UNIQUE (family_id, person_id)`).
-
-## How login works
-
-```
-1. POST /auth/login           → { accessToken (15 min), refreshToken (30 days) }
-2. Every request              → header  Authorization: Bearer <accessToken>
-3. Access token expired (401) → POST /auth/refresh with the refreshToken → a NEW pair
-4. Log out                    → POST /auth/logout with the refreshToken
-```
-
-- **Access token:** a signed JWT (HS256). Its `sub` claim is the user id. The API validates it on every request and keeps no server-side session.
-- **Refresh token:** 256 random bits. Only its SHA-256 hash is stored. Each one works **once** (rotation). If a used token is presented again, it was probably stolen, so the user is logged out everywhere (reuse detection).
-- **Passwords:** hashed with BCrypt. Login gives the same message, and takes the same time, for an unknown email and a wrong password. That stops attackers from finding out which emails have accounts.
-
-## Roles (per family)
-
-| Role | Can do |
-|---|---|
-| VIEWER | See the tree, people, members |
-| CONTRIBUTOR | + add memories (coming next) |
-| EDITOR | + add, edit and delete people and relationships |
-| ADMIN | + invite, change roles of editors and below, remove members |
-| OWNER | + manage admins, delete the family (one per family) |
-
-The rules are in `member/MembershipRules.java` (pure Java, fully unit-tested):
-
-- Nobody can become OWNER through an invite or a role change.
-- Only the OWNER can create, promote or demote ADMINs.
-- Nobody can change their own role.
-- Anyone except the owner can leave a family.
-- **Non-members get 404, not 403**, so outsiders can't even tell that a family exists.
-
-## Endpoints
-
-| Method | Path | Who |
+| Variable | Purpose | Default (local) |
 |---|---|---|
-| POST | `/api/v1/auth/register`, `/login`, `/refresh`, `/logout` | anyone |
-| GET | `/api/v1/me` | logged in |
-| GET / POST | `/api/v1/families` | my families / create one (you become OWNER) |
-| GET / DELETE | `/api/v1/families/{id}` | VIEWER / OWNER |
-| GET | `/api/v1/families/{id}/graph` | VIEWER |
-| GET | `/api/v1/families/{id}/kinship?from=&to=` | VIEWER |
-| GET / POST | `/api/v1/families/{id}/persons` | VIEWER / EDITOR |
-| GET / PUT / DELETE | `/api/v1/families/{id}/persons/{personId}` | VIEWER / EDITOR / EDITOR |
-| POST / DELETE | `/api/v1/families/{id}/relationships[/{relId}]` | EDITOR |
-| GET | `/api/v1/families/{id}/members` | VIEWER |
-| PATCH / DELETE | `/api/v1/families/{id}/members/{memberId}` | ADMIN (DELETE yourself = leave) |
-| PUT | `/api/v1/families/{id}/members/me/person` | VIEWER ("that's me on the tree") |
-| PUT | `/api/v1/families/{id}` | ADMIN (name, description, origin, motto, logo) |
-| POST | `/api/v1/families/{id}/uploads/signature` | CONTRIBUTOR (any upload: photos, profile pictures, logos) |
-| GET / POST | `/api/v1/families/{id}/invites` | ADMIN |
-| DELETE | `/api/v1/families/{id}/invites/{inviteId}` | ADMIN (revoke) |
-| GET | `/api/v1/invites/{code}` | logged in (preview) |
-| POST | `/api/v1/invites/{code}/accept` | logged in |
-| GET | `/api/v1/families/{id}/memories?scope=&generation=&personId=&year=&cursor=&size=` | VIEWER |
-| GET | `/api/v1/families/{id}/memories/{memoryId}` | VIEWER |
-| POST | `/api/v1/families/{id}/memories` (optional `Idempotency-Key` header) | CONTRIBUTOR |
-| PUT / DELETE | `/api/v1/families/{id}/memories/{memoryId}` | creator, or EDITOR |
-| POST | `/api/v1/families/{id}/memories/upload-signature` | CONTRIBUTOR |
-| GET | `/api/v1/families/{id}/generations` | VIEWER (album cards) |
+| `DB_URL` | JDBC URL, e.g. `jdbc:postgresql://host/db?sslmode=require` | `jdbc:postgresql://localhost:5432/iran` |
+| `DB_USERNAME` / `DB_PASSWORD` | Database credentials | `iran` / `iran` |
+| `JWT_SECRET` | HMAC secret, at least 32 characters (`openssl rand -base64 48`) | dev-only value |
+| `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | Token lifetimes | `15m` / `30d` |
+| `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | Media uploads. Optional: everything else works without them. | empty |
+| `CORS_ORIGINS` | Allowed web origins, comma-separated | `http://localhost:5000,http://localhost:8081` |
+| `PORT` | HTTP port (set by Render) | `8080` |
 
-## How the code is organised
+## API overview
+
+All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `ProblemDetail` JSON. The full reference is in Swagger UI.
+
+| Area | Endpoints | Minimum role |
+|---|---|---|
+| Auth | `POST /auth/register`, `/login`, `/refresh`, `/logout` · `GET /me` | none / logged in |
+| Families | `GET /families` · `POST /families` · `GET /families/{id}` · `PUT /families/{id}` · `DELETE /families/{id}` | member / any / Viewer / Admin / Owner |
+| Tree | `GET /families/{id}/graph` · `GET /families/{id}/kinship?from=&to=` | Viewer |
+| People | `GET`, `POST /families/{id}/persons` · `GET`, `PUT`, `DELETE /families/{id}/persons/{personId}` | Viewer to read, Editor to change |
+| Relationships | `POST`, `DELETE /families/{id}/relationships` | Editor |
+| Members | `GET /families/{id}/members` · `PATCH`, `DELETE …/members/{memberId}` · `PUT …/members/me/person` | Viewer / Admin / Viewer |
+| Invites | `GET`, `POST`, `DELETE /families/{id}/invites` · `GET /invites/{code}` · `POST /invites/{code}/accept` | Admin / logged in |
+| Memories | `GET`, `POST /families/{id}/memories` · `GET`, `PUT`, `DELETE …/memories/{memoryId}` · `GET /families/{id}/generations` | Viewer / Contributor / creator or Editor |
+| Calendar | `GET /families/{id}/calendar?from=&to=` (max 400 days) | Viewer |
+| Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
+| Uploads | `POST /families/{id}/uploads/signature` | Contributor |
+
+### Roles
+
+| Role | Can |
+|---|---|
+| Viewer | See the tree, profiles, members and memories |
+| Contributor | + add memories, and edit their own |
+| Editor | + add, edit and remove people and relationships |
+| Admin | + invite, manage members up to Editor, edit family details |
+| Owner | + manage Admins, delete the family (one per family) |
+
+## Engineering highlights
+
+- **Graph algorithms:** breadth-first search for kinship paths and cycle detection; lowest-common-ancestor mapping for relationship terms; memoised generation numbering.
+- **Stateless auth with real revocation:** short-lived JWTs, plus one-time refresh tokens stored only as SHA-256 hashes. Reusing a token revokes every session for that user.
+- **Authorization that doesn't leak:** non-members get `404`, not `403`.
+- **Concurrency control:** optimistic locking (`@Version`) for profile edits; pessimistic row locks (`SELECT … FOR UPDATE`) for single-use invites.
+- **Keyset pagination:** an opaque cursor over `(created_at, id)`, backed by an index that matches the `ORDER BY` exactly.
+- **Idempotent writes:** an `Idempotency-Key` header plus a unique constraint stop duplicate memories when the app retries.
+- **No N+1 queries:** the tree loads in two queries, and feeds load media and creators with `IN (…)` queries and batch fetching.
+- **Defence in depth:** rules are checked in Java (for clear errors) and again by database `CHECK`, `UNIQUE` and foreign-key constraints.
+- **Safe user links:** social profiles are normalised server-side, and only `http(s)` URLs are stored, which prevents stored XSS.
+- **Direct-to-storage uploads:** the API signs uploads scoped to the family's folder, so files never pass through the 512 MB server.
+- **Computed, not stored:** yearly occurrences come from birth, death and wedding dates, so they can't drift. 29 February birthdays fall on 28 February in other years. All-day events are stored at 12:00 UTC, so the date is the same for relatives from UTC−11 to UTC+11. Timed events keep their instant, and each relative sees them in local time.
+- **Runs in 512 MB:** the JVM is tuned (heap, metaspace, code cache, thread stacks, GC) and the connection and thread pools are sized for the free tier.
+
+A detailed technical guide, with design decisions, trade-offs and interview Q&A mapped to backend engineering topics, is kept alongside this project.
+
+## Testing
+
+```bash
+mvn test
+```
+
+Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), invite codes and token hashing. CI runs the full suite on every push.
+
+## Deployment
+
+The production setup costs nothing:
+
+- **Database:** [Neon](https://neon.com) PostgreSQL. Use the direct (non-pooled) host with `?sslmode=require`.
+- **API:** [Render](https://render.com) web service from this repo, Docker runtime, health check `/actuator/health`. Set the variables listed under Configuration.
+- **Memory:** on the 512 MB free instance, set `JAVA_OPTS=-Xmx220m -Xss512k -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:TieredStopAtLevel=1`, `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3` and `SERVER_TOMCAT_THREADS_MAX=20`.
+- **CI gate:** `.github/workflows/ci.yml` runs on every push. In Render, set Auto-Deploy to **After CI Checks Pass**.
+
+Flyway applies new migrations automatically on each deploy.
+
+## Project structure
 
 ```
-com.iran
-├── auth/          users, login, JWT + refresh tokens, SecurityConfig
-├── member/        roles, membership rules, FamilyAccess (the permission check)
-├── invite/        invite codes, accept with row locking
-├── family/        families, /graph, /kinship
-├── person/        people on the tree
-├── relationship/  links between people + family rules
-├── memory/        memories, feed query, cursor, idempotency keys
-├── media/         Cloudinary signing and delivery URLs
-├── kinship/       pure-Java graph algorithms
-└── common/        errors (ProblemDetail), CORS, Swagger
+src/main/java/com/iran
+├── auth/          accounts, login, JWT and refresh tokens, security config
+├── member/        roles, membership rules, FamilyAccess (authorization)
+├── invite/        invite codes and acceptance
+├── family/        families, tree graph, kinship endpoint
+├── person/        profiles, social links
+├── relationship/  parent/spouse links and family rules
+├── kinship/       graph algorithms (pure Java)
+├── memory/        memories, feed search, cursor, idempotency
+├── calendar/      computed occurrences, events, RSVPs
+├── media/         Cloudinary signing and URLs
+└── common/        errors, CORS, OpenAPI
+src/main/resources/db/migration   V1–V6 Flyway migrations
 ```
 
-## Key engineering decisions
+## Roadmap
 
-**Tree and data**
-- **A family is a graph, not a tree.** Only `PARENT_OF` and `SPOUSE_OF` are stored. Words like "aunt" are calculated with breadth-first search over a lowest common ancestor.
-- **Cycle detection on insert**, so nobody becomes their own ancestor.
-- **Two queries per tree load**, joined in memory, to avoid N+1 queries.
-- **Flyway owns the schema.** Hibernate only validates it.
-- **Optimistic locking** (`@Version`) on people, and consistent RFC 9457 errors.
-
-**Security**
-- **Authentication vs authorization.** Spring Security answers *who are you?* (JWT). `FamilyAccess.require(familyId, role)` answers *what may you do in this family?*.
-- **Pessimistic locking on invite accept.** `SELECT … FOR UPDATE` stops two people using a single-use code at the same moment, which would otherwise be a race condition.
-- **Invite codes** look like `K7MQ-4XPA`: no 0/O/1/I/L, easy to read out over the phone or WhatsApp.
-
-**Profiles (v0.4)**
-- **Social links are normalised and checked on the server.** A username like `@tolu` becomes `https://www.instagram.com/tolu`, and a WhatsApp number becomes `https://wa.me/234…`. Anything that isn't http(s) is rejected (`javascript:` links would be stored XSS). A database CHECK enforces the same rule.
-- **`is_living` is explicit.** Someone can be known to have died without a known date. The rule "has a death date → not living" is enforced in both Java and a CHECK constraint.
-- **Profile photos and logos store the Cloudinary `public_id`.** The server builds the URL itself: a face-centred square crop for people (`g_face`), fit-inside for logos.
-
-**Memories (v0.3)**
-- **Cursor (keyset) pagination.** The next page is *"older than the last item I saw"* (`created_at`, `id`), not OFFSET. It doesn't slow down deep in the feed, and nothing shifts or duplicates when new memories are posted. The index `(family_id, created_at DESC, id DESC)` matches the ORDER BY exactly.
-- **Idempotency-Key on create.** A retry after a network drop returns the same memory (200) instead of a duplicate. A `UNIQUE(user_id, key)` constraint resolves two simultaneous retries.
-- **No N+1 queries on the feed.** One query fetches the page, one fetches all its media (`IN (...)`), one fetches the creators, and the tagged people load in batches (`default_batch_fetch_size`).
-- **Database CHECK constraints back up the Java rules.** For example, a GENERATION memory must have a generation number, and other kinds must not.
-- **Deleting a memory doesn't delete its files from Cloudinary yet.** That becomes a background job with RabbitMQ in Phase 3, so users don't wait on a slow external call.
-
-## Memories and uploads
-
-Three kinds of memory:
-
-- **PERSONAL:** about tagged people. At least one person must be tagged.
-- **GENERATION:** a shared album for one generation number.
-- **FAMILY:** for the whole family.
-
-**Uploading a photo goes straight from the app to Cloudinary** (direct-to-storage, like S3 pre-signed URLs):
-
-1. The app calls `POST /memories/upload-signature`. The API checks the user's role and returns a signature for the family's folder `iran/<familyId>`.
-2. The app uploads the file to the returned `uploadUrl`, sending `api_key`, `timestamp`, `folder` and `signature`.
-3. Cloudinary returns a `public_id`. The app sends it in `media: [{ "publicId": "...", "kind": "PHOTO" }]` when it creates the memory.
-4. The API accepts only `publicId`s inside that family's folder, and builds the delivery and thumbnail URLs itself.
-
-Why upload this way: files never pass through our 512 MB server, and the Cloudinary secret never leaves the server.
-
-**Cloudinary setup:**
-
-1. Create a free account at cloudinary.com.
-2. Copy the cloud name, API key and API secret into `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`. Locally they go in your run configuration; in production, in Render.
-
-Without these variables, everything except uploads still works.
-
-## Deploy (free)
-
-1. **Database: [Neon](https://neon.com).** Copy the connection details. Keep `?sslmode=require` in the JDBC URL.
-2. **API: [Render](https://render.com).** Create a Web Service from this repo with the Docker runtime and this health check path: `/actuator/health`. Set these environment variables:
-   - `DB_URL` = `jdbc:postgresql://<neon-host>/<db>?sslmode=require`
-   - `DB_USERNAME` and `DB_PASSWORD`
-   - `JWT_SECRET`: a long random value, for example from `openssl rand -base64 48`. Never commit it.
-   - `CORS_ORIGINS`: your Flutter web URL
-3. The free instance sleeps after 15 minutes idle. The first request after that takes about a minute.
-
-## What's next
-
-- [ ] Integration tests with Testcontainers and `spring-security-test`
-- [ ] Rate limiting on login and invite accept (Bucket4j)
-- [ ] Nuclear and extended view endpoints
-- [x] GitHub Actions CI (`.github/workflows/ci.yml`). In Render → Settings, set Auto-Deploy to **After CI Checks Pass**
-- [ ] Calendar: birthdays, anniversaries, remembrance days, events with RSVP
-- [ ] Background jobs: thumbnail cleanup, reminders (RabbitMQ)
+- [ ] Integration tests with Testcontainers
+- [ ] Rate limiting on login and invite acceptance (Bucket4j)
+- [ ] Redis cache for the tree graph, invalidated after commit
+- [ ] Reminders (push and email) for upcoming calendar items
+- [ ] Background jobs with RabbitMQ: media cleanup, dead-letter queue, outbox
+- [ ] Health history with per-field privacy
+- [ ] GEDCOM import/export and printable tree PDF
+- [ ] Structured logging, Prometheus metrics, tracing
