@@ -8,13 +8,13 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.6</version>
+        <version>3.5.6</version>
         <relativePath/>
     </parent>
 
     <groupId>com.iran</groupId>
     <artifactId>iran-backend</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
     <name>iran-backend</name>
     <description>Ìran family tree API</description>
 
@@ -22,6 +22,32 @@
         <java.version>21</java.version>
         <springdoc.version>2.8.9</springdoc.version>
     </properties>
+
+    <!--
+      Fallback mirror of Maven Central (run by Google). If Central is unreachable or blocks a
+      cloud build server (it happened on Render), Maven tries this copy instead.
+      Repositories declared here are also used to download the Spring Boot parent POM.
+    -->
+    <repositories>
+        <repository>
+            <id>central</id>
+            <url>https://repo.maven.apache.org/maven2</url>
+        </repository>
+        <repository>
+            <id>google-maven-central</id>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        </repository>
+    </repositories>
+    <pluginRepositories>
+        <pluginRepository>
+            <id>central</id>
+            <url>https://repo.maven.apache.org/maven2</url>
+        </pluginRepository>
+        <pluginRepository>
+            <id>google-maven-central</id>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        </pluginRepository>
+    </pluginRepositories>
 
     <dependencies>
         <!-- REST controllers + embedded Tomcat -->
@@ -48,6 +74,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <!-- RabbitMQ (optional: only used when iran.queue=rabbit) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
         <!-- /actuator/health for Render and monitoring -->
         <dependency>

@@ -206,3 +206,24 @@ Content-Type: application/json
 ### The seeded reunion with RSVPs
 GET {{base}}/families/{{family}}/events/c0000000-0000-0000-0000-000000000001
 Authorization: Bearer {{token}}
+
+### ---------- REMINDERS (v0.6) — run "Log in" first ----------
+
+### My reminder settings
+GET {{base}}/me/reminder-settings
+Authorization: Bearer {{token}}
+
+### On the day + 3 days before, at 07:00 London time
+PUT {{base}}/me/reminder-settings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "enabled": true, "daysBefore": 3, "hour": 7, "timeZone": "Europe/London" }
+
+### Send myself a test notification (inbox always; phone too when FCM_SERVICE_ACCOUNT is set)
+POST {{base}}/me/notifications/test
+Authorization: Bearer {{token}}
+
+### Inbox + unread count
+GET {{base}}/me/notifications
+Authorization: Bearer {{token}}

@@ -1,5 +1,5 @@
 # Local database for development: `docker compose up -d`
-# Later phases add redis and rabbitmq here.
+# PostgreSQL, plus optional RabbitMQ for background jobs.
 services:
   postgres:
     image: postgres:16
@@ -15,6 +15,13 @@ services:
       test: ["CMD-SHELL", "pg_isready -U iran"]
       interval: 5s
       retries: 10
+
+  # Optional: run with QUEUE_MODE=rabbit. Management UI at http://localhost:15672 (guest / guest).
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
 
 volumes:
   iran-db:

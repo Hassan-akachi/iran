@@ -31,4 +31,21 @@ public class User {
 
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    // ----- reminder settings (V7) -----
+
+    @Column(name = "reminders_enabled", nullable = false)
+    private boolean remindersEnabled = true;
+
+    /** 0 = only on the day; N = also N days before. */
+    @Column(name = "reminder_days_before", nullable = false)
+    private int reminderDaysBefore = 1;
+
+    /** Local hour to receive reminders (0-23). */
+    @Column(name = "reminder_hour", nullable = false)
+    private int reminderHour = 8;
+
+    /** IANA zone, e.g. Africa/Lagos, Europe/London. Sent by the app. */
+    @Column(name = "time_zone", nullable = false, length = 40)
+    private String timeZone = "Africa/Lagos";
 }

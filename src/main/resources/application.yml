@@ -24,8 +24,28 @@ spring:
         default_batch_fetch_size: 50
   flyway:
     enabled: true
+  # Only used when iran.queue=rabbit. CloudAMQP gives a URL like amqps://user:pass@host/vhost
+  rabbitmq:
+    addresses: ${RABBITMQ_URL:amqp://guest:guest@localhost:5672}
+    listener:
+      simple:
+        default-requeue-rejected: false   # after the last retry, reject → dead-letter queue
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 10s
+          multiplier: 6                     # 10 s, then 60 s
 
 iran:
+  # memory (default, no extra service) or rabbit (durable, needs RABBITMQ_URL)
+  queue: ${QUEUE_MODE:memory}
+  reminders:
+    enabled: ${REMINDERS_ENABLED:true}
+  fcm:
+    # Firebase console → Project settings → Service accounts → Generate new private key.
+    # Paste the whole JSON (or base64 of it) into FCM_SERVICE_ACCOUNT. Empty = inbox only, no push.
+    project-id: ${FCM_PROJECT_ID:}
+    service-account: ${FCM_SERVICE_ACCOUNT:}
   jwt:
     # Dev-only default. In production set JWT_SECRET to a long random value (e.g. `openssl rand -base64 48`).
     secret: ${JWT_SECRET:dev-only-secret-change-me-in-production-0123456789}
@@ -41,6 +61,10 @@ iran:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5000,http://localhost:8081}
 
 management:
+  health:
+    rabbit:
+      # Off by default: a RabbitMQ blip shouldn't make Render think the whole API is down.
+      enabled: ${RABBIT_HEALTH:false}
   endpoints:
     web:
       exposure:

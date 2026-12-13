@@ -25,6 +25,7 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
 - **Memories library:** personal, generation and whole-family memories with photos, videos and voice notes. Cursor pagination and idempotent creation.
 - **Rich profiles:** biography, education, place of birth, contact details, social links (normalised and validated), profile photo.
 - **Family details:** description, origin, motto and logo.
+- **Reminders:** an hourly job finds each user's birthdays, anniversaries and events at the hour they chose, in their own time zone. It delivers them as push notifications (Firebase Cloud Messaging) and to an in-app inbox, exactly once, through a retrying background queue with a dead-letter store.
 - **Family calendar:** birthdays, wedding anniversaries and remembrance days are computed from the tree, so nobody types them in. They're merged with member-created events (reunions, naming ceremonies, meetings) that have RSVPs and guest counts.
 
 ## Tech stack
@@ -100,6 +101,10 @@ On startup, Flyway creates the schema and seeds a demo family. Open http://local
 | `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | Token lifetimes | `15m` / `30d` |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | Media uploads. Optional: everything else works without them. | empty |
 | `CORS_ORIGINS` | Allowed web origins, comma-separated | `http://localhost:5000,http://localhost:8081` |
+| `FCM_SERVICE_ACCOUNT` | Firebase service-account JSON (raw or base64). Optional: without it, reminders go to the inbox only. | empty |
+| `FCM_PROJECT_ID` | Firebase project id (defaults to the one in the service account) | empty |
+| `QUEUE_MODE` | `memory` (background thread) or `rabbit` (durable RabbitMQ queue with dead-letter queue) | `memory` |
+| `RABBITMQ_URL` | e.g. a free CloudAMQP `amqps://…` URL, when `QUEUE_MODE=rabbit` | `amqp://guest:guest@localhost:5672` |
 | `PORT` | HTTP port (set by Render) | `8080` |
 
 ## API overview
@@ -118,6 +123,7 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Memories | `GET`, `POST /families/{id}/memories` · `GET`, `PUT`, `DELETE …/memories/{memoryId}` · `GET /families/{id}/generations` | Viewer / Contributor / creator or Editor |
 | Calendar | `GET /families/{id}/calendar?from=&to=` (max 400 days) | Viewer |
 | Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
+| Notifications | `POST /me/devices`, `/me/devices/remove` · `GET`, `PUT /me/reminder-settings` · `GET /me/notifications` · `POST /me/notifications/read-all`, `/me/notifications/test` | logged in |
 | Uploads | `POST /families/{id}/uploads/signature` | Contributor |
 
 ### Roles
@@ -143,6 +149,9 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 - **Safe user links:** social profiles are normalised server-side, and only `http(s)` URLs are stored, which prevents stored XSS.
 - **Direct-to-storage uploads:** the API signs uploads scoped to the family's folder, so files never pass through the 512 MB server.
 - **Computed, not stored:** yearly occurrences come from birth, death and wedding dates, so they can't drift. 29 February birthdays fall on 28 February in other years. All-day events are stored at 12:00 UTC, so the date is the same for relatives from UTC−11 to UTC+11. Timed events keep their instant, and each relative sees them in local time.
+- **Exactly-once reminders:** before queueing, the scheduler inserts `(user, item, date)` into `reminder_log` with `ON CONFLICT DO NOTHING`. A re-run, or two server instances, can't send the same reminder twice. Delivery is retry-safe too: the inbox row's id is the job id.
+- **Queue behind an interface:** `ReminderQueue` has an in-memory implementation (retries with backoff, then `dead_letters`) and a RabbitMQ one (durable queue, retry, dead-letter exchange). They're switched by configuration, with no code change.
+- **FCM without the Firebase SDK:** the server signs its own RS256 JWT with the service-account key (OAuth 2.0 JWT-bearer flow), swaps it for an access token cached for about an hour, and calls the FCM HTTP v1 API with the JDK `HttpClient`. That keeps dozens of Google libraries off a 512 MB server. Expired device tokens are removed automatically.
 - **Runs in 512 MB:** the JVM is tuned (heap, metaspace, code cache, thread stacks, GC) and the connection and thread pools are sized for the free tier.
 
 A detailed technical guide, with design decisions, trade-offs and interview Q&A mapped to backend engineering topics, is kept alongside this project.
@@ -153,7 +162,7 @@ A detailed technical guide, with design decisions, trade-offs and interview Q&A 
 mvn test
 ```
 
-Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), invite codes and token hashing. CI runs the full suite on every push.
+Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes and token hashing. CI runs the full suite on every push.
 
 ## Deployment
 
@@ -165,6 +174,10 @@ The production setup costs nothing:
 - **CI gate:** `.github/workflows/ci.yml` runs on every push. In Render, set Auto-Deploy to **After CI Checks Pass**.
 
 Flyway applies new migrations automatically on each deploy.
+
+**Push notifications:** in the Firebase console, go to Project settings → Service accounts → **Generate new private key**. Paste the whole JSON into `FCM_SERVICE_ACCOUNT` on Render. Treat it like a password and never commit it. Check it works with `POST /api/v1/me/notifications/test`.
+
+**Build reliability:** the POM lists Google's mirror of Maven Central as a fallback, and the Dockerfile retries downloads. A Maven Central outage or block on the build server no longer fails the deploy.
 
 ## Project structure
 
@@ -179,9 +192,10 @@ src/main/java/com/iran
 ├── kinship/       graph algorithms (pure Java)
 ├── memory/        memories, feed search, cursor, idempotency
 ├── calendar/      computed occurrences, events, RSVPs
+├── notify/        reminder scheduler and planner, queues, FCM client, inbox, devices
 ├── media/         Cloudinary signing and URLs
 └── common/        errors, CORS, OpenAPI
-src/main/resources/db/migration   V1–V6 Flyway migrations
+src/main/resources/db/migration   V1–V7 Flyway migrations
 ```
 
 ## Roadmap
@@ -189,7 +203,7 @@ src/main/resources/db/migration   V1–V6 Flyway migrations
 - [ ] Integration tests with Testcontainers
 - [ ] Rate limiting on login and invite acceptance (Bucket4j)
 - [ ] Redis cache for the tree graph, invalidated after commit
-- [ ] Reminders (push and email) for upcoming calendar items
+- [ ] Email reminders and a weekly family digest
 - [ ] Background jobs with RabbitMQ: media cleanup, dead-letter queue, outbox
 - [ ] Health history with per-field privacy
 - [ ] GEDCOM import/export and printable tree PDF

@@ -48,7 +48,15 @@ public class CalendarService {
         FamilyMember me = access.require(familyId, Role.VIEWER);
         String problem = CalendarRules.validateRange(from, to);
         if (problem != null) throw new DomainRuleException(problem);
+        return items(familyId, me.getUserId(), from, to);
+    }
 
+    /**
+     * The same calendar WITHOUT an access check: for trusted server code such as the reminder job,
+     * which runs with no logged-in user. Never call this from a controller.
+     */
+    @Transactional(readOnly = true)
+    public List<CalendarItem> items(UUID familyId, UUID viewerId, LocalDate from, LocalDate to) {
         List<CalendarItem> items = new ArrayList<>();
         List<Person> people = persons.findByFamilyIdOrderByBirthDateAsc(familyId);
         Map<UUID, Person> byId = people.stream().collect(Collectors.toMap(Person::getId, Function.identity()));
@@ -95,7 +103,7 @@ public class CalendarService {
                     .stream().collect(Collectors.groupingBy(EventRsvp::getEventId));
             for (FamilyEvent e : window) {
                 List<EventRsvp> answers = byEvent.getOrDefault(e.getId(), List.of());
-                RsvpStatus mine = answers.stream().filter(x -> x.getUserId().equals(me.getUserId()))
+                RsvpStatus mine = answers.stream().filter(x -> x.getUserId().equals(viewerId))
                         .map(EventRsvp::getStatus).findFirst().orElse(null);
                 items.add(new CalendarItem(ItemKind.EVENT, e.getStartsAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDate(),
                         e.getTitle(), e.getLocation(), null, List.of(), e.getId(), e.getType(), e.getStartsAt(), e.getEndsAt(),
