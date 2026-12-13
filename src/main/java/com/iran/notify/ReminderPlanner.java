@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * Decides which reminders a user gets today. Pure Java (no Spring, no database), unit-tested
  * in ReminderPlannerTest.
- * <p>
+ *
  * A user is reminded ON the day of an item and, if they chose N > 0, also N days BEFORE it.
  * Everything is worked out in the user's own time zone.
  */

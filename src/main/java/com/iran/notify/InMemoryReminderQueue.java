@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * The default queue: one background thread delivers jobs, so the scheduler never waits on Firebase.
  * Retries with backoff (10 s, 1 min, 5 min); a job that still fails is saved to dead_letters.
- * <p>
+ *
  * Trade-off vs RabbitMQ: queued jobs live in memory, so a restart loses the ones not yet sent
  * (the reminder_log row already exists, so they won't be re-planned either). Fine for a single
  * free instance; switch to iran.queue=rabbit for durable jobs.

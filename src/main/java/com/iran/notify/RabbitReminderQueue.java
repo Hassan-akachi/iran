@@ -12,12 +12,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * The durable queue, on when iran.queue=rabbit (e.g. a free CloudAMQP instance).
- * <p>
+ *
  *   scheduler ──▶ exchange "iran.jobs" ──▶ queue "iran.reminders" ──▶ listener → ReminderDelivery
  *                                                 │ (failed 3 times; retry settings in application.yml)
  *                                                 ▼
  *                         exchange "iran.jobs.dlx" ──▶ queue "iran.reminders.dlq"   (inspect / replay)
- * <p>
+ *
  * Jobs survive restarts (durable queue + persistent messages), and several API instances can
  * share the work: each message goes to exactly one consumer.
  */

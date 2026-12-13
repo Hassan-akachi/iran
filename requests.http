@@ -227,3 +227,27 @@ Authorization: Bearer {{token}}
 ### Inbox + unread count
 GET {{base}}/me/notifications
 Authorization: Bearer {{token}}
+
+
+### ---------- Health ----------
+### Tolu's health: his records, patterns from relatives, and genotype odds with Yetunde (AS + AS)
+GET {{base}}/families/{{family}}/persons/a0000000-0000-0000-0000-000000000008/health
+Authorization: Bearer {{token}}
+
+### Grandpa's health (unclaimed profile: contributors can add)
+GET {{base}}/families/{{family}}/persons/a0000000-0000-0000-0000-000000000001/health
+Authorization: Bearer {{token}}
+
+### Add a record to your own profile
+POST {{base}}/families/{{family}}/persons/a0000000-0000-0000-0000-000000000008/health
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "category": "CONDITION", "name": "Asthma", "details": "Mild, inhaler when needed", "sinceYear": 1999, "hereditary": false, "visibility": "CLOSE_FAMILY" }
+
+### A second genotype is rejected (409)
+POST {{base}}/families/{{family}}/persons/a0000000-0000-0000-0000-000000000008/health
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "category": "GENOTYPE", "name": "AA" }

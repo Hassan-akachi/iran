@@ -5,15 +5,15 @@ import com.iran.person.Gender;
 import java.util.UUID;
 
 /** The demo family from V2__seed_demo_family.sql, built in memory for tests. */
-final class OgunleyeFamily {
+public final class OgunleyeFamily {
 
-    static final UUID ADEWALE = id(1), ABIKE = id(2), SEGUN = id(3), FUNMI = id(4), BISI = id(5),
+    public static final UUID ADEWALE = id(1), ABIKE = id(2), SEGUN = id(3), FUNMI = id(4), BISI = id(5),
             KUNLE = id(6), TUNDE = id(7), TOLU = id(8), YETUNDE = id(9), DAMI = id(10),
             AYO = id(11), TAIWO = id(12), KEHINDE = id(13), IRE = id(14), DARA = id(15);
 
     private OgunleyeFamily() {}
 
-    static FamilyGraph build() {
+    public static FamilyGraph build() {
         FamilyGraph g = new FamilyGraph();
         g.addPerson(ADEWALE, "Pa Adewale", Gender.MALE);
         g.addPerson(ABIKE, "Mama Abike", Gender.FEMALE);

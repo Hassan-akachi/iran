@@ -26,6 +26,11 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
 - **Rich profiles:** biography, education, place of birth, contact details, social links (normalised and validated), profile photo.
 - **Family details:** description, origin, motto and logo.
 - **Reminders:** an hourly job finds each user's birthdays, anniversaries and events at the hour they chose, in their own time zone. It delivers them as push notifications (Firebase Cloud Messaging) and to an in-app inbox, exactly once, through a retrying background queue with a dead-letter store.
+- **Health history with per-record privacy:**
+  - Conditions, allergies, medication, surgeries, genotype, blood group and cause of death.
+  - Each record is *only me*, *close family* or *whole family*.
+  - "Runs in the family" patterns, such as hypertension in your father, grandfather and uncle, are built only from records you're allowed to see.
+  - Genotype odds for a couple's children flag sickle-cell risk (AS + AS → 25% SS).
 - **Family calendar:** birthdays, wedding anniversaries and remembrance days are computed from the tree, so nobody types them in. They're merged with member-created events (reunions, naming ceremonies, meetings) that have RSVPs and guest counts.
 
 ## Tech stack
@@ -124,6 +129,7 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Calendar | `GET /families/{id}/calendar?from=&to=` (max 400 days) | Viewer |
 | Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
 | Notifications | `POST /me/devices`, `/me/devices/remove` · `GET`, `PUT /me/reminder-settings` · `GET /me/notifications` · `POST /me/notifications/read-all`, `/me/notifications/test` | logged in |
+| Health | `GET`, `POST /families/{id}/persons/{personId}/health` · `PUT`, `DELETE …/health/{recordId}` | Viewer, then filtered by each record's privacy. Owner of the profile, or Contributor for an unclaimed profile |
 | Uploads | `POST /families/{id}/uploads/signature` | Contributor |
 
 ### Roles
@@ -152,6 +158,11 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 - **Exactly-once reminders:** before queueing, the scheduler inserts `(user, item, date)` into `reminder_log` with `ON CONFLICT DO NOTHING`. A re-run, or two server instances, can't send the same reminder twice. Delivery is retry-safe too: the inbox row's id is the job id.
 - **Queue behind an interface:** `ReminderQueue` has an in-memory implementation (retries with backoff, then `dead_letters`) and a RabbitMQ one (durable queue, retry, dead-letter exchange). They're switched by configuration, with no code change.
 - **FCM without the Firebase SDK:** the server signs its own RS256 JWT with the service-account key (OAuth 2.0 JWT-bearer flow), swaps it for an access token cached for about an hour, and calls the FCM HTTP v1 API with the JDK `HttpClient`. That keeps dozens of Google libraries off a 512 MB server. Expired device tokens are removed automatically.
+- **Privacy by data owner, not by role:**
+  - Health records belong to the person, not the family. An Admin can't read your *only me* allergy, but your sister can read your *close family* genotype.
+  - Records you can't see are filtered out *before* patterns and genotype odds are computed, so a pattern can't leak a private record.
+  - A hidden record returns `404`, the same as a missing one, so it can't be probed for.
+  - The database enforces one genotype and one blood group per person with a partial unique index, and only valid values with `CHECK`s.
 - **Runs in 512 MB:** the JVM is tuned (heap, metaspace, code cache, thread stacks, GC) and the connection and thread pools are sized for the free tier.
 
 A detailed technical guide, with design decisions, trade-offs and interview Q&A mapped to backend engineering topics, is kept alongside this project.
@@ -162,7 +173,7 @@ A detailed technical guide, with design decisions, trade-offs and interview Q&A 
 mvn test
 ```
 
-Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes and token hashing. CI runs the full suite on every push.
+Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes, token hashing, and health privacy rules (close family, who may add and edit, blood-relative degrees), family-pattern grouping and genotype odds. CI runs the full suite on every push.
 
 ## Deployment
 
@@ -192,10 +203,11 @@ src/main/java/com/iran
 ├── kinship/       graph algorithms (pure Java)
 ├── memory/        memories, feed search, cursor, idempotency
 ├── calendar/      computed occurrences, events, RSVPs
+├── health/        health records, privacy rules, family patterns, genotype odds
 ├── notify/        reminder scheduler and planner, queues, FCM client, inbox, devices
 ├── media/         Cloudinary signing and URLs
 └── common/        errors, CORS, OpenAPI
-src/main/resources/db/migration   V1–V7 Flyway migrations
+src/main/resources/db/migration   V1–V8 Flyway migrations
 ```
 
 ## Roadmap
@@ -205,6 +217,6 @@ src/main/resources/db/migration   V1–V7 Flyway migrations
 - [ ] Redis cache for the tree graph, invalidated after commit
 - [ ] Email reminders and a weekly family digest
 - [ ] Background jobs with RabbitMQ: media cleanup, dead-letter queue, outbox
-- [ ] Health history with per-field privacy
+- [x] Health history with per-record privacy
 - [ ] GEDCOM import/export and printable tree PDF
 - [ ] Structured logging, Prometheus metrics, tracing
