@@ -13,7 +13,8 @@ import java.util.*;
  */
 public final class FamilyGraph {
 
-    public record Node(UUID id, String name, Gender gender) {}
+    /** birthDate may be null; it decides "older or younger" (ẹ̀gbọ́n vs àbúrò, yaya vs ƙane). */
+    public record Node(UUID id, String name, Gender gender, java.time.LocalDate birthDate) {}
 
     private final Map<UUID, Node> nodes = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> parents = new HashMap<>();
@@ -23,7 +24,11 @@ public final class FamilyGraph {
     // ---------- building the graph ----------
 
     public void addPerson(UUID id, String name, Gender gender) {
-        nodes.put(id, new Node(id, name, gender == null ? Gender.UNKNOWN : gender));
+        addPerson(id, name, gender, null);
+    }
+
+    public void addPerson(UUID id, String name, Gender gender, java.time.LocalDate birthDate) {
+        nodes.put(id, new Node(id, name, gender == null ? Gender.UNKNOWN : gender, birthDate));
     }
 
     public void addParentOf(UUID parent, UUID child) {

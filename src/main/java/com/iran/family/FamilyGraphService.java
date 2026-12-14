@@ -72,7 +72,7 @@ public class FamilyGraphService {
 
     private FamilyGraph build(List<Person> people, List<Relationship> rels) {
         FamilyGraph g = new FamilyGraph();
-        for (Person p : people) g.addPerson(p.getId(), p.displayName(), p.getGender());
+        for (Person p : people) g.addPerson(p.getId(), p.displayName(), p.getGender(), p.getBirthDate());
         for (Relationship r : rels) {
             if (r.getType() == RelationshipType.PARENT_OF) g.addParentOf(r.getFromPersonId(), r.getToPersonId());
             else g.addSpouses(r.getFromPersonId(), r.getToPersonId());

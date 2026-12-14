@@ -20,6 +20,10 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+          # Send inserts 50 at a time (GEDCOM import of thousands of people). Works because ids are
+          # UUIDs made in Java; IDENTITY columns would force one round trip per row.
+          batch_size: 50
+        order_inserts: true
         # Lazy collections (e.g. tagged people) for up to 50 parents load in ONE query: avoids N+1.
         default_batch_fetch_size: 50
   flyway:

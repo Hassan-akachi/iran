@@ -14,5 +14,7 @@ public interface PersonRepository extends JpaRepository<Person, UUID> {
 
     List<Person> findByFamilyIdOrderByBirthDateAsc(UUID familyId);
 
+    long countByFamilyId(UUID familyId);
+
     Optional<Person> findByIdAndFamilyId(UUID id, UUID familyId);
 }

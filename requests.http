@@ -251,3 +251,59 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "category": "GENOTYPE", "name": "AA" }
+
+
+### ---------- GEDCOM ----------
+### Download the tree as a .ged file (Editor+)
+GET {{base}}/families/{{family}}/gedcom
+Authorization: Bearer {{token}}
+
+### Preview an import: nothing is saved
+POST {{base}}/families/{{family}}/gedcom/import?dryRun=true
+Authorization: Bearer {{token}}
+Content-Type: text/plain; charset=utf-8
+
+0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Àdìsá /Ọlápàdé/
+1 SEX M
+1 BIRT
+2 DATE ABT 1902
+0 @I2@ INDI
+1 NAME Ìyábọ̀ /Ọlápàdé/
+1 SEX F
+1 BIRT
+2 DATE 4 JUN 1930
+0 @F1@ FAM
+1 HUSB @I1@
+1 CHIL @I2@
+0 TRLR
+
+
+### ---------- Relationship words ----------
+### Dami → Tolu in your preferred language (demo account: Yorùbá) → "ẹ̀gbọ́n ọkùnrin"
+GET {{base}}/families/{{family}}/kinship?from=a0000000-0000-0000-0000-000000000010&to=a0000000-0000-0000-0000-000000000008
+Authorization: Bearer {{token}}
+
+### Same question in Arabic
+GET {{base}}/families/{{family}}/kinship?from=a0000000-0000-0000-0000-000000000008&to=a0000000-0000-0000-0000-000000000005&lang=AR
+Authorization: Bearer {{token}}
+
+### The family's Yorùbá words (defaults + custom)
+GET {{base}}/families/{{family}}/kinship-terms?lang=YO
+Authorization: Bearer {{token}}
+
+### Change a word (Admin); null resets it
+PUT {{base}}/families/{{family}}/kinship-terms?lang=YO
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "elder_brother": "Bròdá", "sibling": null }
+
+### Choose your language for relationship words
+PUT {{base}}/me/preferences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "kinshipLanguage": "HA" }

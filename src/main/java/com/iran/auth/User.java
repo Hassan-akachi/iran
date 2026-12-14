@@ -48,4 +48,8 @@ public class User {
     /** IANA zone, e.g. Africa/Lagos, Europe/London. Sent by the app. */
     @Column(name = "time_zone", nullable = false, length = 40)
     private String timeZone = "Africa/Lagos";
+
+    /** Language for relationship words: EN, YO, IG, HA, FR or AR (see KinshipTerms). */
+    @Column(name = "kinship_language", nullable = false, length = 2)
+    private String kinshipLanguage = "EN";
 }

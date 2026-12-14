@@ -31,6 +31,15 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
   - Each record is *only me*, *close family* or *whole family*.
   - "Runs in the family" patterns, such as hypertension in your father, grandfather and uncle, are built only from records you're allowed to see.
   - Genotype odds for a couple's children flag sickle-cell risk (AS + AS → 25% SS).
+- **Relationship words in Yorùbá, Igbo, Hausa, French and Arabic:**
+  - The same tree gives ẹ̀gbọ́n/àbúrò (elder/younger), عم/خال (father's or mother's brother), ابن عمة (father's sister's son), nwadiana (a sister's child) and kawu/baffa/gwaggo.
+  - Each user chooses a language, and each family can replace any word with its own.
+- **GEDCOM import and export:**
+  - Move a tree to or from Ancestry, MyHeritage, FamilySearch or Gramps.
+  - Import shows a preview first: counts, sample names and warnings.
+  - Every link is checked against the tree's rules, and links that break them are skipped with an explanation.
+  - Vague dates ("ABT 1931") go into the life story instead of being invented into a birthday.
+  - Exports never include contact details, photos or health records.
 - **Family calendar:** birthdays, wedding anniversaries and remembrance days are computed from the tree, so nobody types them in. They're merged with member-created events (reunions, naming ceremonies, meetings) that have RSVPs and guest counts.
 
 ## Tech stack
@@ -130,6 +139,8 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
 | Notifications | `POST /me/devices`, `/me/devices/remove` · `GET`, `PUT /me/reminder-settings` · `GET /me/notifications` · `POST /me/notifications/read-all`, `/me/notifications/test` | logged in |
 | Health | `GET`, `POST /families/{id}/persons/{personId}/health` · `PUT`, `DELETE …/health/{recordId}` | Viewer, then filtered by each record's privacy. Owner of the profile, or Contributor for an unclaimed profile |
+| Relationship words | `GET /families/{id}/kinship?from&to[&lang]` (label in the viewer's language plus English) · `GET`, `PUT /families/{id}/kinship-terms?lang=YO` · `GET`, `PUT /me/preferences` | Viewer; Admin to change words |
+| GEDCOM | `GET /families/{id}/gedcom` (download `.ged`) · `POST /families/{id}/gedcom/import?dryRun=true\|false` (raw file as body) | Editor |
 | Uploads | `POST /families/{id}/uploads/signature` | Contributor |
 
 ### Roles
@@ -163,6 +174,18 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
   - Records you can't see are filtered out *before* patterns and genotype odds are computed, so a pattern can't leak a private record.
   - A hidden record returns `404`, the same as a missing one, so it can't be probed for.
   - The database enforces one genotype and one blood group per person with a partial unique index, and only valid values with `CHECK`s.
+- **Culturally configurable kinship:** relationships are analysed once into a structure (`KinshipShape`), then turned into words.
+  - The structure records generations up and down, father's or mother's side, the sex of the linking relative, who's older (by birth date), half-siblings, and for in-laws the relationship through the spouse.
+  - Each language picks only what it needs: Yorùbá uses relative age, Arabic the side and the linking relative's sex, Igbo the linking sibling's sex (nwadiana), Hausa the side and sex.
+  - Words live in catalogues of editable keys. A family's own words (V9 `family_kinship_terms`) override the defaults, and missing words fall back to English.
+  - Tests cover each language on the Ògúnlèyé family, plus a check that every key a rule can produce exists in its catalogue.
+- **GEDCOM, built from scratch:**
+  - A line-based parser handles levels, cross-references and CONC/CONT continuations, plus messy real-world files (byte-order marks, CRLF line endings, junk lines, duplicate children, missing references).
+  - Import runs in two phases: a pure `ImportPlan` validates the whole file with the same `FamilyGraph` rules as the API (two parents at most, no cycles), so the preview and the real import can't disagree.
+  - The real import saves everything in one transaction with JDBC batching (50 rows per round trip; possible because ids are UUIDs made in Java).
+  - Uploads are read through a capped stream (`readNBytes(5 MB + 1)`), so a huge file is refused without ever sitting in the 512 MB heap.
+  - Ìran's two edge types (PARENT_OF, SPOUSE_OF) are regrouped into GEDCOM's couple-and-children `FAM` records.
+  - Round-trip tested: export → import gives the same people and links.
 - **Runs in 512 MB:** the JVM is tuned (heap, metaspace, code cache, thread stacks, GC) and the connection and thread pools are sized for the free tier.
 
 A detailed technical guide, with design decisions, trade-offs and interview Q&A mapped to backend engineering topics, is kept alongside this project.
@@ -173,7 +196,7 @@ A detailed technical guide, with design decisions, trade-offs and interview Q&A 
 mvn test
 ```
 
-Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes, token hashing, and health privacy rules (close family, who may add and edit, blood-relative degrees), family-pattern grouping and genotype odds. CI runs the full suite on every push.
+Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes, token hashing, and health privacy rules (close family, who may add and edit, blood-relative degrees), family-pattern grouping and genotype odds, and GEDCOM (date rules, a messy real-world sample file, rule enforcement on import, an export → import round trip, size limits). CI runs the full suite on every push.
 
 ## Deployment
 
@@ -200,14 +223,15 @@ src/main/java/com/iran
 ├── family/        families, tree graph, kinship endpoint
 ├── person/        profiles, social links
 ├── relationship/  parent/spouse links and family rules
-├── kinship/       graph algorithms (pure Java)
+├── kinship/       relationship labels, KinshipShape analysis, words in 6 languages       graph algorithms (pure Java)
 ├── memory/        memories, feed search, cursor, idempotency
 ├── calendar/      computed occurrences, events, RSVPs
+├── gedcom/        GEDCOM reader, writer, import plan
 ├── health/        health records, privacy rules, family patterns, genotype odds
 ├── notify/        reminder scheduler and planner, queues, FCM client, inbox, devices
 ├── media/         Cloudinary signing and URLs
 └── common/        errors, CORS, OpenAPI
-src/main/resources/db/migration   V1–V8 Flyway migrations
+src/main/resources/db/migration   V1–V9 Flyway migrations
 ```
 
 ## Roadmap
@@ -218,5 +242,5 @@ src/main/resources/db/migration   V1–V8 Flyway migrations
 - [ ] Email reminders and a weekly family digest
 - [ ] Background jobs with RabbitMQ: media cleanup, dead-letter queue, outbox
 - [x] Health history with per-record privacy
-- [ ] GEDCOM import/export and printable tree PDF
+- [x] GEDCOM import/export (printable tree PDF is drawn in the app)
 - [ ] Structured logging, Prometheus metrics, tracing
