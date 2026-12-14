@@ -68,6 +68,10 @@ public class Person {
     @Column(length = 120)
     private String hometown;
 
+    /** Town or city they live in now (or last lived in). Drives the migration map. */
+    @Column(length = 120)
+    private String residence;
+
     @Column(length = 120)
     private String occupation;
 

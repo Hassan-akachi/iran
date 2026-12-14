@@ -38,6 +38,8 @@ public final class PersonDtos {
             Boolean living,
             @Size(max = 120) String placeOfBirth,
             @Size(max = 120) String hometown,
+            /** "Lives in": a town or city, shown on the migration map. */
+            @Size(max = 120) String residence,
             @Size(max = 120) String occupation,
             @Size(max = 200) String education,
             @Size(max = 5000) String biography,
@@ -65,6 +67,7 @@ public final class PersonDtos {
             boolean living,
             String placeOfBirth,
             String hometown,
+            String residence,
             String occupation,
             String education,
             String biography,
@@ -81,7 +84,7 @@ public final class PersonDtos {
         public static PersonResponse from(Person p, Integer generation) {
             return new PersonResponse(p.getId(), p.displayName(), p.getFirstName(), p.getMiddleName(), p.getLastName(),
                     p.getMaidenName(), p.getPreferredName(), p.getGender(), p.getBirthDate(), p.getDeathDate(),
-                    p.isLiving(), p.getPlaceOfBirth(), p.getHometown(), p.getOccupation(), p.getEducation(),
+                    p.isLiving(), p.getPlaceOfBirth(), p.getHometown(), p.getResidence(), p.getOccupation(), p.getEducation(),
                     p.getBiography(), p.getNameMeaning(), p.getCurrentAddress(), p.getPhone(),
                     p.getSocialLinks().stream().map(s -> new SocialLinkResponse(s.getPlatform(), s.getUrl())).toList(),
                     p.getProfilePhotoPublicId(), p.getProfilePhotoUrl(), generation, p.getCreatedAt(), p.getVersion());

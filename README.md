@@ -31,6 +31,8 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
   - Each record is *only me*, *close family* or *whole family*.
   - "Runs in the family" patterns, such as hypertension in your father, grandfather and uncle, are built only from records you're allowed to see.
   - Genotype odds for a couple's children flag sickle-cell risk (AS + AS → 25% SS).
+- **Family migration map:** where everyone's roots are, where they were born and where they live now, drawn as journeys across Nigeria and the world.
+  - Place names are turned into coordinates by OpenStreetMap's Nominatim in a background job, at 1 request per second, and cached forever.
 - **Relationship words in Yorùbá, Igbo, Hausa, French and Arabic:**
   - The same tree gives ẹ̀gbọ́n/àbúrò (elder/younger), عم/خال (father's or mother's brother), ابن عمة (father's sister's son), nwadiana (a sister's child) and kawu/baffa/gwaggo.
   - Each user chooses a language, and each family can replace any word with its own.
@@ -111,6 +113,7 @@ On startup, Flyway creates the schema and seeds a demo family. Open http://local
 |---|---|---|
 | `DB_URL` | JDBC URL, e.g. `jdbc:postgresql://host/db?sslmode=require` | `jdbc:postgresql://localhost:5432/iran` |
 | `DB_USERNAME` / `DB_PASSWORD` | Database credentials | `iran` / `iran` |
+| `GEO_CONTACT` | Your email, sent to OpenStreetMap in the User-Agent (their policy). `GEO_ENABLED=false` turns lookups off. |
 | `JWT_SECRET` | HMAC secret, at least 32 characters (`openssl rand -base64 48`) | dev-only value |
 | `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | Token lifetimes | `15m` / `30d` |
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | Media uploads. Optional: everything else works without them. | empty |
@@ -139,6 +142,7 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
 | Notifications | `POST /me/devices`, `/me/devices/remove` · `GET`, `PUT /me/reminder-settings` · `GET /me/notifications` · `POST /me/notifications/read-all`, `/me/notifications/test` | logged in |
 | Health | `GET`, `POST /families/{id}/persons/{personId}/health` · `PUT`, `DELETE …/health/{recordId}` | Viewer, then filtered by each record's privacy. Owner of the profile, or Contributor for an unclaimed profile |
+| Migration map | `GET /families/{id}/map` (places with counts, journeys, routes, still-pending and not-found names) | Viewer |
 | Relationship words | `GET /families/{id}/kinship?from&to[&lang]` (label in the viewer's language plus English) · `GET`, `PUT /families/{id}/kinship-terms?lang=YO` · `GET`, `PUT /me/preferences` | Viewer; Admin to change words |
 | GEDCOM | `GET /families/{id}/gedcom` (download `.ged`) · `POST /families/{id}/gedcom/import?dryRun=true\|false` (raw file as body) | Editor |
 | Uploads | `POST /families/{id}/uploads/signature` | Contributor |
@@ -174,6 +178,13 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
   - Records you can't see are filtered out *before* patterns and genotype odds are computed, so a pattern can't leak a private record.
   - A hidden record returns `404`, the same as a missing one, so it can't be probed for.
   - The database enforces one genotype and one blood group per person with a partial unique index, and only valid values with `CHECK`s.
+- **Geocoding done politely:**
+  - Nominatim's usage policy allows 1 request per second, needs an identifying User-Agent, and asks you to cache. So lookups never happen inside a user's request.
+  - Saving a profile or opening the map queues unknown names (`INSERT … ON CONFLICT DO NOTHING`). A `@Scheduled` job then looks up a batch each minute, one per second, each in its own short transaction.
+  - Network errors retry on later runs; after 3 failures a name is marked NOT_FOUND so one bad name can't block the queue.
+  - Names are normalised (no accents, lower case), so "Ògbómọ̀ṣọ́" and "ogbomoso" share one cache row, and every family shares the cache.
+  - A second scheduler thread keeps a long geocoding run from delaying the hourly reminder job.
+  - `MigrationMap` (pure, tested) merges repeated stops: born in your hometown isn't a move.
 - **Culturally configurable kinship:** relationships are analysed once into a structure (`KinshipShape`), then turned into words.
   - The structure records generations up and down, father's or mother's side, the sex of the linking relative, who's older (by birth date), half-siblings, and for in-laws the relationship through the spouse.
   - Each language picks only what it needs: Yorùbá uses relative age, Arabic the side and the linking relative's sex, Igbo the linking sibling's sex (nwadiana), Hausa the side and sex.
@@ -226,12 +237,13 @@ src/main/java/com/iran
 ├── kinship/       relationship labels, KinshipShape analysis, words in 6 languages       graph algorithms (pure Java)
 ├── memory/        memories, feed search, cursor, idempotency
 ├── calendar/      computed occurrences, events, RSVPs
+├── geo/           migration map: place cache, Nominatim geocoder, background job, map builder
 ├── gedcom/        GEDCOM reader, writer, import plan
 ├── health/        health records, privacy rules, family patterns, genotype odds
 ├── notify/        reminder scheduler and planner, queues, FCM client, inbox, devices
 ├── media/         Cloudinary signing and URLs
 └── common/        errors, CORS, OpenAPI
-src/main/resources/db/migration   V1–V9 Flyway migrations
+src/main/resources/db/migration   V1–V10 Flyway migrations
 ```
 
 ## Roadmap

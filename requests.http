@@ -307,3 +307,9 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "kinshipLanguage": "HA" }
+
+
+### ---------- Migration map ----------
+### Places (with counts), each person's journey, the busiest routes, and names still being located
+GET {{base}}/families/{{family}}/map
+Authorization: Bearer {{token}}

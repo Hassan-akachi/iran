@@ -4,6 +4,12 @@ server:
   port: ${PORT:8080}
 
 spring:
+  # Two scheduler threads: the geocoding job (about 30 s a run at 1 request/second) mustn't
+  # hold up the hourly reminder job.
+  task:
+    scheduling:
+      pool:
+        size: 2
   application:
     name: iran-backend
   datasource:
@@ -43,6 +49,12 @@ spring:
 iran:
   # memory (default, no extra service) or rabbit (durable, needs RABBITMQ_URL)
   queue: ${QUEUE_MODE:memory}
+  # Migration map: place names → coordinates via OpenStreetMap Nominatim (1 request/second, cached forever).
+  geo:
+    enabled: ${GEO_ENABLED:true}
+    contact: ${GEO_CONTACT:}          # your email, sent in the User-Agent as OSM's policy asks
+    base-url: ${GEO_BASE_URL:https://nominatim.openstreetmap.org}
+    batch: ${GEO_BATCH:30}            # places per run; one run a minute
   reminders:
     enabled: ${REMINDERS_ENABLED:true}
   fcm:

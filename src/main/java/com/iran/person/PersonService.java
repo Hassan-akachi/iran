@@ -7,6 +7,7 @@ import com.iran.family.FamilyRepository;
 import com.iran.media.CloudinaryService;
 import com.iran.person.PersonDtos.PersonRequest;
 import com.iran.person.PersonDtos.SocialLinkInput;
+import com.iran.geo.PlaceRepository;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,10 +22,14 @@ public class PersonService {
     private final FamilyRepository families;
     private final CloudinaryService cloudinary;
 
-    public PersonService(PersonRepository persons, FamilyRepository families, CloudinaryService cloudinary) {
+    private final PlaceRepository places;
+
+    public PersonService(PersonRepository persons, FamilyRepository families, CloudinaryService cloudinary,
+                         PlaceRepository places) {
         this.persons = persons;
         this.families = families;
         this.cloudinary = cloudinary;
+        this.places = places;
     }
 
     @Transactional
@@ -84,6 +89,9 @@ public class PersonService {
         p.setLiving(req.deathDate() == null && (req.living() == null || req.living()));
         p.setPlaceOfBirth(blankToNull(req.placeOfBirth()));
         p.setHometown(blankToNull(req.hometown()));
+        p.setResidence(blankToNull(req.residence()));
+        // New town names are queued now, so they're located before anyone opens the family map.
+        places.remember(p.getHometown(), p.getPlaceOfBirth(), p.getResidence());
         p.setOccupation(blankToNull(req.occupation()));
         p.setEducation(blankToNull(req.education()));
         p.setBiography(blankToNull(req.biography()));
