@@ -50,6 +50,23 @@ public class User {
     private String timeZone = "Africa/Lagos";
 
     /** Language for relationship words: EN, YO, IG, HA, FR or AR (see KinshipTerms). */
+    @Column(name = "email_reminders", nullable = false)
+    private boolean emailReminders = false;
+
+    @Column(name = "weekly_digest", nullable = false)
+    private boolean weeklyDigest = true;
+
     @Column(name = "kinship_language", nullable = false, length = 2)
     private String kinshipLanguage = "EN";
+
+    /** Version of the Terms & Privacy Policy accepted (see LegalDocs.VERSION); null = never. */
+    @Column(name = "terms_version", length = 20)
+    private String termsVersion;
+
+    @Column(name = "terms_accepted_at")
+    private OffsetDateTime termsAcceptedAt;
+
+    /** Explicit consent to store health information; null = not given or withdrawn. */
+    @Column(name = "health_consent_at")
+    private OffsetDateTime healthConsentAt;
 }

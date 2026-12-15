@@ -94,4 +94,36 @@ public class CloudinaryService {
             throw new DomainRuleException("Media uploads are not configured on this server (set CLOUDINARY_* variables)");
         }
     }
+
+    /** A file to delete: its public_id and Cloudinary resource type ("image" or "video"; audio is "video"). */
+    public record MediaRef(String publicId, String resourceType) {}
+
+    private final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(10)).build();
+
+    /**
+     * Deletes one file with a signed Admin API call. Throws on failure so the background job
+     * that called it is retried. "not found" counts as done: deleting twice is harmless
+     * (the job is idempotent), which matters because a job can run more than once.
+     */
+    public void destroy(MediaRef f) throws java.io.IOException, InterruptedException {
+        if (!props.enabled()) return;
+        long ts = Instant.now().getEpochSecond();
+        Map<String, String> signed = Map.of("public_id", f.publicId(), "timestamp", String.valueOf(ts), "invalidate", "true");
+        var params = new java.util.TreeMap<String, String>(signed);
+        params.put("signature", CloudinarySigner.sign(signed, props.apiSecret()));
+        params.put("api_key", props.apiKey());
+        String body = params.entrySet().stream()
+                .map(e -> e.getKey() + "=" + java.net.URLEncoder.encode(e.getValue(), java.nio.charset.StandardCharsets.UTF_8))
+                .collect(java.util.stream.Collectors.joining("&"));
+        var req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                        "https://api.cloudinary.com/v1_1/" + props.cloudName() + "/" + f.resourceType() + "/destroy"))
+                .timeout(java.time.Duration.ofSeconds(20))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build();
+        var res = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() != 200 || !(res.body().contains("\"ok\"") || res.body().contains("not found"))) {
+            throw new java.io.IOException("Cloudinary destroy " + res.statusCode() + ": " + res.body());
+        }
+    }
 }

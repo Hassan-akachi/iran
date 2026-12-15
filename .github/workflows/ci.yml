@@ -1,4 +1,5 @@
-# Runs the backend tests on every push and pull request. In Render → Settings, set
+# Runs the backend tests on every push and pull request: unit tests plus the integration tests,
+# which start a real PostgreSQL with Testcontainers (GitHub's Ubuntu runners have Docker). In Render → Settings, set
 # "Auto-Deploy" to "After CI Checks Pass" so a red build never reaches production.
 #
 # This file must sit at the TOP of your GitHub repo: <repo>/.github/workflows/ci.yml

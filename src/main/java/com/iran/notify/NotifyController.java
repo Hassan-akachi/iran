@@ -71,7 +71,8 @@ public class NotifyController {
     @GetMapping("/reminder-settings")
     public ReminderSettings settings() {
         User u = me();
-        return new ReminderSettings(u.isRemindersEnabled(), u.getReminderDaysBefore(), u.getReminderHour(), u.getTimeZone());
+        return new ReminderSettings(u.isRemindersEnabled(), u.getReminderDaysBefore(), u.getReminderHour(), u.getTimeZone(),
+                u.isEmailReminders(), u.isWeeklyDigest());
     }
 
     @PutMapping("/reminder-settings")
@@ -87,6 +88,8 @@ public class NotifyController {
         u.setReminderDaysBefore(req.daysBefore());
         u.setReminderHour(req.hour());
         u.setTimeZone(req.timeZone());
+        if (req.emailReminders() != null) u.setEmailReminders(req.emailReminders());
+        if (req.weeklyDigest() != null) u.setWeeklyDigest(req.weeklyDigest());
         return settings();
     }
 

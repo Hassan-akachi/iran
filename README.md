@@ -31,6 +31,16 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
   - Each record is *only me*, *close family* or *whole family*.
   - "Runs in the family" patterns, such as hypertension in your father, grandfather and uncle, are built only from records you're allowed to see.
   - Genotype odds for a couple's children flag sickle-cell risk (AS + AS → 25% SS).
+- **Terms, privacy and consent:**
+  - Sign-up requires ticking "I agree to the Terms of Use and Privacy Policy"; the server enforces it with `@AssertTrue` and records the version and time.
+  - Changing `LegalDocs.VERSION` makes every user accept the new version at their next login.
+  - Health records need separate, explicit consent (health is sensitive personal data under the Nigeria Data Protection Act 2023), which can be withdrawn in Settings.
+  - The documents are served as public pages at `/legal/privacy` and `/legal/terms`, the URLs app stores ask for.
+- **Account deletion:** users delete their own account in the app (Google Play requires this), after re-entering their password and typing DELETE.
+  - One transaction: families they own pass to the highest-ranked, longest-serving member (or are deleted if they were alone); health records on their own profile are erased; then deleting the user row cascades to everything they created.
+  - Their profile stays on the tree, unclaimed, because relatives built it together.
+  - Photos, videos and voice notes are removed from Cloudinary afterwards, in the background, with signed `destroy` calls.
+  - An `account_deletions` table records only when and how much, no personal data. A public page at `/legal/delete-account` explains how to delete without the app.
 - **Family migration map:** where everyone's roots are, where they were born and where they live now, drawn as journeys across Nigeria and the world.
   - Place names are turned into coordinates by OpenStreetMap's Nominatim in a background job, at 1 request per second, and cached forever.
 - **Relationship words in Yorùbá, Igbo, Hausa, French and Arabic:**
@@ -122,6 +132,15 @@ On startup, Flyway creates the schema and seeds a demo family. Open http://local
 | `FCM_PROJECT_ID` | Firebase project id (defaults to the one in the service account) | empty |
 | `QUEUE_MODE` | `memory` (background thread) or `rabbit` (durable RabbitMQ queue with dead-letter queue) | `memory` |
 | `RABBITMQ_URL` | e.g. a free CloudAMQP `amqps://…` URL, when `QUEUE_MODE=rabbit` | `amqp://guest:guest@localhost:5672` |
+| `CACHE_MODE` | `local` (Caffeine in memory), `redis` (shared, needs `REDIS_URL`) or `none` | `local` |
+| `REDIS_URL` | e.g. a free Upstash or Render Key Value `rediss://…` URL, when `CACHE_MODE=redis` | `redis://localhost:6379` |
+| `METRICS_TOKEN` | Password for `/actuator/prometheus` (HTTP Basic, user `metrics`). Empty hides the endpoint. | empty |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | `ecs` for JSON logs (with `requestId` and `traceId`) in production | human-readable |
+| `MANAGEMENT_OTLP_TRACING_ENDPOINT` | OTLP URL to send traces to (e.g. Grafana Cloud). `TRACING_SAMPLE` sets the share sampled. | not sent |
+| `RATE_LIMIT_ENABLED` / `JOBS_ENABLED` | Turn rate limiting or the background-job worker off | `true` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` | Any SMTP provider, e.g. Brevo's free plan (`smtp-relay.brevo.com`, 587). Empty host = no email. | empty |
+| `MAIL_FROM` | Sender, e.g. `Ìran <hello@yourdomain.com>` (verified with your provider) | `no-reply@example.com` |
+| `PUBLIC_URL` / `APP_URL` | This API's public address (unsubscribe links) and the app's (email buttons) | `http://localhost:8080` |
 | `PORT` | HTTP port (set by Render) | `8080` |
 
 ## API overview
@@ -142,6 +161,10 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Events | `POST /families/{id}/events` · `GET`, `PUT`, `DELETE …/events/{eventId}` · `PUT …/events/{eventId}/rsvp` | Contributor / Viewer / creator or Editor / Viewer |
 | Notifications | `POST /me/devices`, `/me/devices/remove` · `GET`, `PUT /me/reminder-settings` · `GET /me/notifications` · `POST /me/notifications/read-all`, `/me/notifications/test` | logged in |
 | Health | `GET`, `POST /families/{id}/persons/{personId}/health` · `PUT`, `DELETE …/health/{recordId}` | Viewer, then filtered by each record's privacy. Owner of the profile, or Contributor for an unclaimed profile |
+| Remembrance | `GET /families/{id}/persons/{pid}/remembrance` · `POST …/remembrance/tributes {message?}` · `DELETE …/tributes/{tid}` | Any member (delete: author or Admin) |
+| Dues | `GET`/`POST /families/{id}/dues` · `GET`/`PUT`/`DELETE /dues/{did}` · `PUT /dues/{did}/closed` · `POST /dues/{did}/payments` · `DELETE /dues/{did}/payments/{pid}` | Read: any member · write: Admin (treasurer) |
+| Legal | `GET /api/v1/legal` (public) · `GET /legal/privacy`, `/legal/terms`, `/legal/delete-account` (public HTML) · `POST /me/legal/accept` · `PUT /me/legal/health-consent` | Public / signed-in user |
+| Account | `POST /me/delete` `{password, confirm:"DELETE"}` → 204 | Signed-in user |
 | Migration map | `GET /families/{id}/map` (places with counts, journeys, routes, still-pending and not-found names) | Viewer |
 | Relationship words | `GET /families/{id}/kinship?from&to[&lang]` (label in the viewer's language plus English) · `GET`, `PUT /families/{id}/kinship-terms?lang=YO` · `GET`, `PUT /me/preferences` | Viewer; Admin to change words |
 | GEDCOM | `GET /families/{id}/gedcom` (download `.ged`) · `POST /families/{id}/gedcom/import?dryRun=true\|false` (raw file as body) | Editor |
@@ -197,6 +220,34 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
   - Uploads are read through a capped stream (`readNBytes(5 MB + 1)`), so a huge file is refused without ever sitting in the 512 MB heap.
   - Ìran's two edge types (PARENT_OF, SPOUSE_OF) are regrouped into GEDCOM's couple-and-children `FAM` records.
   - Round-trip tested: export → import gives the same people and links.
+- **Rate limiting without a library:** a token bucket per client IP and rule (60 lines, unit tested with a fake clock). Tight limits where guessing is the threat (login 10/min, sign-up 5 per 10 min, invite codes 20/min, account deletion), 300/min for the rest. It runs before Spring Security, so a flood of password guesses never reaches BCrypt or the database. Answers `429` with `Retry-After`. The client IP is the *last* `X-Forwarded-For` entry, the one Render's proxy wrote; earlier ones can be faked.
+- **Background jobs in PostgreSQL (transactional outbox):**
+  - A job row is inserted in the same transaction as the change that needs it, so a job exists exactly when its change committed.
+  - The worker claims a batch in one statement: `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING …`. Two servers never take the same job and neither waits; the claim also sets a 5-minute lease, so a crash mid-job just means it runs again.
+  - Jobs run outside any transaction (a slow HTTP call mustn't hold a pooled connection). Failures retry at 30 s, 2 min, 8 min and 32 min; after 5 attempts the job is `DEAD` (a dead letter) with its last error kept.
+  - At-least-once delivery, so handlers are idempotent: deleting a Cloudinary file that's already gone counts as done.
+  - Used for Cloudinary clean-up when a memory, photo, person or account is deleted. A partial index on due `PENDING` rows keeps the worker's query fast however many finished jobs pile up.
+- **Cache with correct invalidation:** the tree response is cached per family (Caffeine by default, Redis with `CACHE_MODE=redis`).
+  - A JPA entity listener on `Person`, `Relationship` and `Family` marks the family stale on any insert, update or delete, so no code path can forget to evict.
+  - Eviction runs **after commit**, once per family per transaction. Evicting before commit would let a concurrent read re-cache the old tree just before our commit.
+  - Redis values use a typed JSON serializer (no class names stored). Cache errors are logged and the request falls back to the database: the cache can never take the API down.
+- **Family dues, done like money should be:**
+  - Amounts are `BIGINT` minor units (kobo), never floating point; totals use `Math.addExact`/`multiplyExact`, so an overflow fails loudly instead of wrapping.
+  - Payers are people on the tree, not accounts, so an elder without the app can owe and pay. Part payments add up; overpaying never becomes a negative debt.
+  - A composite foreign key ties each payment to the dues' payer list. It's `NO ACTION`, so a treasurer can't silently drop someone who has paid (409), while deleting the person or the whole dues still works: both cascades run in one statement and the check happens at its end.
+  - Visibility per dues: `FAMILY` (everyone sees who paid, as many families read the list aloud) or `ADMINS` (members see only their own line and the totals).
+  - Optimistic locking by hand in SQL (`UPDATE … WHERE version = ?`, 0 rows → 409) and one `LEFT JOIN` query for the whole ledger.
+- **Remembrance pages and oríkì:** relatives light candles and write tributes on the page of someone who has passed. A wordless candle counts once per person per day (Lagos time), so repeat taps can't inflate it. Authors or admins can remove a tribute. Oríkì (praise poetry) is a field on every person and appears in the family book.
+- **Email that behaves:**
+  - Reminders can also go by email (opt-in), and a weekly digest goes out on Sunday at 17:00 Lagos time (opt-out) with what's coming up, new memories and new relatives. Weeks with nothing to say send nothing.
+  - Emails are background jobs, so a slow or failing SMTP provider is retried and never delays a request.
+  - Exactly once: each user's digest claims `(user, week)` in `digest_log` with `ON CONFLICT DO NOTHING` and queues the email in the same transaction. A reminder email is queued only together with the first inbox entry, so a retried delivery can't send it twice.
+  - Unsubscribe links are signed with HMAC (a key derived from the JWT secret), so they work without logging in but can't unsubscribe someone else. The link opens a confirmation page and only a `POST` unsubscribes, because mail scanners open every link. `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058) give Gmail's one-click button.
+  - HTML and plain-text parts; every user-supplied value is HTML-escaped; table layout with inline styles, which is what email clients actually render.
+- **Observability:**
+  - Every request gets an `X-Request-Id` (in the response and in every log line through the MDC).
+  - Logs switch to JSON (ECS) in production. Micrometer tracing adds a `traceId` and can export spans over OTLP.
+  - `/actuator/prometheus` exposes request latency histograms (p95/p99), cache hit rates, JVM and pool metrics, plus custom ones: `iran.jobs.pending`, `iran.jobs.dead`, `iran.jobs.done|retried|dead_lettered{kind}`, `iran.rate_limited{rule}`.
 - **Runs in 512 MB:** the JVM is tuned (heap, metaspace, code cache, thread stacks, GC) and the connection and thread pools are sized for the free tier.
 
 A detailed technical guide, with design decisions, trade-offs and interview Q&A mapped to backend engineering topics, is kept alongside this project.
@@ -207,7 +258,15 @@ A detailed technical guide, with design decisions, trade-offs and interview Q&A 
 mvn test
 ```
 
-Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes, token hashing, and health privacy rules (close family, who may add and edit, blood-relative degrees), family-pattern grouping and genotype odds, and GEDCOM (date rules, a messy real-world sample file, rule enforcement on import, an export → import round trip, size limits). CI runs the full suite on every push.
+Unit tests cover the kinship engine and graph rules on a seeded four-generation family, role and membership rules, memory rules, cursor encoding, Cloudinary signing (against Cloudinary's documented example), social-link normalisation (including rejecting `javascript:` links), calendar date rules (leap-day birthdays, year windows), reminder planning (time zones, days-before, stable keys), the FCM JWT assertion, invite codes, token hashing, and health privacy rules (close family, who may add and edit, blood-relative degrees), family-pattern grouping and genotype odds, GEDCOM (date rules, a messy real-world sample file, rule enforcement on import, an export → import round trip, size limits), token-bucket rate limiting (with a fake clock), job retry policy, and emails (signed unsubscribe links, HTML escaping, digest content).
+
+**Integration tests** (`src/test/java/com/iran/it`) start the real application against PostgreSQL 16 in Docker (Testcontainers): one container for the whole run, shared through Spring's context cache. They cover building a tree over HTTP, the cache being evicted after an edit commits, outsiders getting `404`, cycle rejection, the job queue (retry with backoff, dead-lettering, no job after a rollback), account deletion (cascades, files queued, ownership handed over) and the login rate limit. They need Docker and are skipped without it; CI runs them on every push:
+
+```bash
+mvn test                                   # everything (integration tests skip without Docker)
+mvn test -Dgroups=integration              # only the integration tests
+mvn test -DexcludedGroups=integration      # only the fast unit tests
+```
 
 ## Deployment
 
@@ -234,25 +293,38 @@ src/main/java/com/iran
 ├── family/        families, tree graph, kinship endpoint
 ├── person/        profiles, social links
 ├── relationship/  parent/spouse links and family rules
-├── kinship/       relationship labels, KinshipShape analysis, words in 6 languages       graph algorithms (pure Java)
+├── kinship/       graph algorithms, KinshipShape analysis, words in 6 languages (pure Java)
 ├── memory/        memories, feed search, cursor, idempotency
 ├── calendar/      computed occurrences, events, RSVPs
+├── legal/         Privacy Policy & Terms (Markdown in resources/legal), acceptance, health consent
+├── account/       account deletion: owner hand-over, erasure, Cloudinary clean-up
 ├── geo/           migration map: place cache, Nominatim geocoder, background job, map builder
 ├── gedcom/        GEDCOM reader, writer, import plan
 ├── health/        health records, privacy rules, family patterns, genotype odds
 ├── notify/        reminder scheduler and planner, queues, FCM client, inbox, devices
-├── media/         Cloudinary signing and URLs
+├── media/         Cloudinary signing, URLs and deletion
+├── jobs/          background jobs: outbox, worker (SKIP LOCKED), retry policy, media clean-up
+├── cache/         tree cache (Caffeine / Redis) and after-commit eviction
+├── ratelimit/     token buckets and the rate-limit filter
+├── ops/           request ids, metrics endpoint protection
+├── mail/          email templates, SMTP job, weekly digest, signed unsubscribe links
+├── dues/          family dues ledger (minor units), payers, payments, visibility
+├── remembrance/   candles and tributes for relatives who have passed
 └── common/        errors, CORS, OpenAPI
-src/main/resources/db/migration   V1–V10 Flyway migrations
+src/main/resources/db/migration   V1–V15 Flyway migrations
 ```
 
-## Roadmap
 
-- [ ] Integration tests with Testcontainers
-- [ ] Rate limiting on login and invite acceptance (Bucket4j)
-- [ ] Redis cache for the tree graph, invalidated after commit
-- [ ] Email reminders and a weekly family digest
-- [ ] Background jobs with RabbitMQ: media cleanup, dead-letter queue, outbox
-- [x] Health history with per-record privacy
-- [x] GEDCOM import/export (printable tree PDF is drawn in the app)
-- [ ] Structured logging, Prometheus metrics, tracing
+
+
+## Privacy Policy and Terms of Use
+
+`src/main/resources/legal/privacy-policy.md` and `terms-of-use.md` are **drafts written for review by a lawyer**. Fill in every item in [brackets] (operator name, address, contacts, hosting regions, cross-border transfer mechanism, liability cap) before launch.
+
+After any material change:
+1. Update the version line in both files.
+2. Bump `LegalDocs.VERSION`. Every user is then asked to accept again at their next login.
+
+The live pages are at `https://<your-host>/legal/privacy`, `/legal/terms` and `/legal/delete-account`; use these URLs in Google Play and the App Store (the last one is Play's "Delete account URL").
+
+Account deletion is in the app (*Settings → Delete my account*) and explained at `/legal/delete-account` for people who no longer have the app.

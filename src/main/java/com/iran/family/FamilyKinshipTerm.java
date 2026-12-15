@@ -32,7 +32,7 @@ public class FamilyKinshipTerm {
     @Column(nullable = false, length = 60)
     private String term;
 
-    @Column(name = "updated_by", nullable = false)
+    @Column(name = "updated_by") // null once the account that set it is deleted
     private UUID updatedBy;
 
     @Column(name = "updated_at", nullable = false)

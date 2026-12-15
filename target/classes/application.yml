@@ -4,12 +4,12 @@ server:
   port: ${PORT:8080}
 
 spring:
-  # Two scheduler threads: the geocoding job (about 30 s a run at 1 request/second) mustn't
-  # hold up the hourly reminder job.
+  # Three scheduler threads: the geocoding job (about 30 s a run at 1 request/second) mustn't
+  # hold up the hourly reminder job or the background-job worker.
   task:
     scheduling:
       pool:
-        size: 2
+        size: 3
   application:
     name: iran-backend
   datasource:
@@ -34,6 +34,25 @@ spring:
         default_batch_fetch_size: 50
   flyway:
     enabled: true
+  # Email over SMTP. Leave SMTP_HOST empty to turn email off (push and the inbox still work).
+  # Brevo's free plan (300 emails/day): smtp-relay.brevo.com, port 587, your Brevo login and SMTP key.
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 20000
+      mail.smtp.writetimeout: 20000
+  data:
+    redis:
+      # Only used when CACHE_MODE=redis. Upstash / Render Key Value give a URL like rediss://default:pass@host:6379
+      url: ${REDIS_URL:redis://localhost:6379}
+      repositories:
+        enabled: false   # Redis is only a cache here, not a database
   # Only used when iran.queue=rabbit. CloudAMQP gives a URL like amqps://user:pass@host/vhost
   rabbitmq:
     addresses: ${RABBITMQ_URL:amqp://guest:guest@localhost:5672}
@@ -47,6 +66,22 @@ spring:
           multiplier: 6                     # 10 s, then 60 s
 
 iran:
+  # Public address of this API (unsubscribe links) and of the app (buttons in emails).
+  public-url: ${PUBLIC_URL:http://localhost:8080}
+  app-url: ${APP_URL:${PUBLIC_URL:http://localhost:8080}}
+  mail:
+    from: ${MAIL_FROM:Ìran <no-reply@example.com>}   # must be a sender your SMTP provider has verified
+    digest-enabled: ${DIGEST_ENABLED:true}
+  # Password for /actuator/prometheus (Basic auth, user "metrics"). Empty = the endpoint is hidden.
+  metrics-token: ${METRICS_TOKEN:}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+  # Background jobs (outbox_jobs table): Cloudinary clean-up, emails
+  jobs:
+    enabled: ${JOBS_ENABLED:true}
+    poll: ${JOBS_POLL:5s}
+  # local (Caffeine, default), redis (needs REDIS_URL) or none
+  cache: ${CACHE_MODE:local}
   # memory (default, no extra service) or rabbit (durable, needs RABBITMQ_URL)
   queue: ${QUEUE_MODE:memory}
   # Migration map: place names → coordinates via OpenStreetMap Nominatim (1 request/second, cached forever).
@@ -78,13 +113,34 @@ iran:
 
 management:
   health:
+    # Off by default: a RabbitMQ, Redis or email blip shouldn't make Render think the whole API is down.
     rabbit:
-      # Off by default: a RabbitMQ blip shouldn't make Render think the whole API is down.
       enabled: ${RABBIT_HEALTH:false}
+    redis:
+      enabled: ${REDIS_HEALTH:false}
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus   # prometheus needs METRICS_TOKEN (MetricsTokenFilter)
+  metrics:
+    tags:
+      application: iran-backend
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true      # p95/p99 latency in Grafana
+  tracing:
+    # Every log line gets a traceId. Spans are only sent somewhere if you set
+    # MANAGEMENT_OTLP_TRACING_ENDPOINT (e.g. Grafana Cloud's OTLP URL). 10% of requests are sampled.
+    sampling:
+      probability: ${TRACING_SAMPLE:0.1}
+
+# JSON logs in production: set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs on Render (Elastic Common Schema;
+# includes requestId and traceId). Locally logs stay human-readable.
+logging:
+  level:
+    root: INFO
 
 springdoc:
   swagger-ui:

@@ -10,6 +10,7 @@ import java.util.UUID;
 
 /** One family space, e.g. "Ogunleye family". Everything else belongs to a family. */
 @Entity
+@EntityListeners(com.iran.cache.GraphCacheEvictor.class)
 @Table(name = "families")
 @Getter
 @Setter

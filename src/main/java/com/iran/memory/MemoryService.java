@@ -7,7 +7,10 @@ import com.iran.common.ForbiddenException;
 import com.iran.common.NotFoundException;
 import com.iran.family.FamilyGraphService;
 import com.iran.kinship.FamilyGraph;
+import com.iran.jobs.MediaDeleteJob;
+import com.iran.jobs.Outbox;
 import com.iran.media.CloudinaryService;
+import com.iran.media.CloudinaryService.MediaRef;
 import com.iran.media.CloudinaryService.UploadSignature;
 import com.iran.member.FamilyAccess;
 import com.iran.member.FamilyMember;
@@ -41,10 +44,13 @@ public class MemoryService {
     private final FamilyGraphService graphService;
     private final CloudinaryService cloudinary;
     private final FamilyAccess access;
+    private final Outbox outbox;
 
     public MemoryService(MemoryRepository memories, MemoryMediaRepository media, MemorySearch search,
                          IdempotencyKeyRepository idempotencyKeys, PersonRepository persons, UserRepository users,
-                         FamilyGraphService graphService, CloudinaryService cloudinary, FamilyAccess access) {
+                         FamilyGraphService graphService, CloudinaryService cloudinary, FamilyAccess access,
+                         Outbox outbox) {
+        this.outbox = outbox;
         this.memories = memories;
         this.media = media;
         this.search = search;
@@ -111,22 +117,30 @@ public class MemoryService {
             throw new ObjectOptimisticLockingFailureException(Memory.class, memoryId);
         }
         apply(memory, familyId, req);
+        List<MemoryMedia> before = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId));
         media.deleteByMemoryId(memoryId);
         media.flush();
         saveMedia(memoryId, familyId, req.media());
+        // Files taken out of the memory are deleted from Cloudinary in the background.
+        Set<String> kept = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId)).stream()
+                .map(MemoryMedia::getPublicId).collect(Collectors.toSet());
+        MediaDeleteJob.enqueue(outbox, before.stream().filter(m -> !kept.contains(m.getPublicId()))
+                .map(m -> new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()))).toList());
         return toResponses(List.of(memory), me).get(0);
     }
 
     /**
-     * Deletes the memory; tags and media rows go with it (ON DELETE CASCADE).
-     * The files stay in Cloudinary for now: deleting them is a slow network call, so it becomes
-     * a background job in Phase 3 (RabbitMQ), not something the user waits for.
+     * Deletes the memory; tags and media rows go with it (ON DELETE CASCADE). The files are
+     * deleted from Cloudinary by a background job queued in this same transaction: the user
+     * doesn't wait for a slow network call, and the files go only if the delete commits.
      */
     @Transactional
     public void delete(UUID familyId, UUID memoryId) {
         FamilyMember me = access.require(familyId, Role.CONTRIBUTOR);
         Memory memory = find(familyId, memoryId);
         requireEdit(me, memory);
+        MediaDeleteJob.enqueue(outbox, media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId)).stream()
+                .map(m -> new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()))).toList());
         memories.delete(memory);
     }
 

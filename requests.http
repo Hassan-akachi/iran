@@ -313,3 +313,62 @@ Content-Type: application/json
 ### Places (with counts), each person's journey, the busiest routes, and names still being located
 GET {{base}}/families/{{family}}/map
 Authorization: Bearer {{token}}
+
+
+### ---------- Legal ----------
+### Public: the Privacy Policy and Terms (Markdown) and their web pages
+GET {{base}}/legal
+
+### Accept the current version (after a change)
+POST {{base}}/me/legal/accept
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "version": "2026-12-15" }
+
+### Give (true) or withdraw (false) consent for health information
+PUT {{base}}/me/legal/health-consent
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "consent": true }
+
+### ---------- Account ----------
+### Delete my account for good (204). Wrong password or word → 422. Try it on Bisi, not the demo user.
+POST {{base}}/me/delete
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "password": "Bisi12345!", "confirm": "DELETE" }
+
+### ---------- Email ----------
+### Turn email reminders on and keep the weekly digest
+PUT {{base}}/me/reminder-settings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "enabled": true, "daysBefore": 1, "hour": 8, "timeZone": "Africa/Lagos", "emailReminders": true, "weeklyDigest": true }
+
+### ---------- Remembrance ----------
+### Light a candle for Pa Adewale (with a message it's also a tribute)
+POST {{base}}/families/{{familyId}}/persons/a0000000-0000-0000-0000-000000000001/remembrance/tributes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "message": "We miss your stories, Baba." }
+
+### ---------- Dues ----------
+### Start dues: ₦20,000 each (amounts are in kobo)
+POST {{base}}/families/{{familyId}}/dues
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "title": "December reunion levy", "amountMinor": 2000000, "currency": "NGN", "dueDate": "2026-12-20",
+  "visibility": "FAMILY", "payerIds": ["a0000000-0000-0000-0000-000000000003"] }
+
+### Record a part payment (replace {{duesId}})
+POST {{base}}/families/{{familyId}}/dues/{{duesId}}/payments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "personId": "a0000000-0000-0000-0000-000000000003", "amountMinor": 500000, "paidOn": "2026-12-10", "method": "TRANSFER" }

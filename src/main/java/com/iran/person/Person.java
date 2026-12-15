@@ -17,6 +17,7 @@ import java.util.UUID;
  * profile (family_members.person_id), so everything already linked to it stays.
  */
 @Entity
+@EntityListeners(com.iran.cache.GraphCacheEvictor.class)
 @Table(name = "persons")
 @Getter
 @Setter
@@ -84,6 +85,10 @@ public class Person {
     /** Meaning of their Yoruba name, e.g. "The crown has come home". */
     @Column(name = "name_meaning", length = 200)
     private String nameMeaning;
+
+    /** Oríkì: praise poetry recited for the person or their lineage. */
+    @Column(name = "oriki", length = 3000)
+    private String oriki;
 
     // ----- contact (only family members can see anything in a family) -----
 

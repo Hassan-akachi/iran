@@ -44,6 +44,9 @@ public class AuthService {
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(req.password()));
         user.setDisplayName(req.displayName().trim());
+        // The box was ticked (validated by @AssertTrue): record which version they agreed to, and when.
+        user.setTermsVersion(com.iran.legal.LegalDocs.VERSION);
+        user.setTermsAcceptedAt(OffsetDateTime.now());
         users.save(user);
         return tokens.issue(user);
     }

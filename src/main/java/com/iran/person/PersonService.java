@@ -4,7 +4,10 @@ import com.iran.common.DomainRuleException;
 import com.iran.common.NotFoundException;
 import com.iran.common.ForbiddenException;
 import com.iran.family.FamilyRepository;
+import com.iran.jobs.MediaDeleteJob;
+import com.iran.jobs.Outbox;
 import com.iran.media.CloudinaryService;
+import com.iran.media.CloudinaryService.MediaRef;
 import com.iran.person.PersonDtos.PersonRequest;
 import com.iran.person.PersonDtos.SocialLinkInput;
 import com.iran.geo.PlaceRepository;
@@ -21,11 +24,13 @@ public class PersonService {
     private final PersonRepository persons;
     private final FamilyRepository families;
     private final CloudinaryService cloudinary;
+    private final Outbox outbox;
 
     private final PlaceRepository places;
 
     public PersonService(PersonRepository persons, FamilyRepository families, CloudinaryService cloudinary,
-                         PlaceRepository places) {
+                         PlaceRepository places, Outbox outbox) {
+        this.outbox = outbox;
         this.persons = persons;
         this.families = families;
         this.cloudinary = cloudinary;
@@ -70,7 +75,11 @@ public class PersonService {
     /** Relationships are removed by the database (ON DELETE CASCADE). */
     @Transactional
     public void delete(UUID familyId, UUID personId) {
-        persons.delete(get(familyId, personId));
+        Person p = get(familyId, personId);
+        if (p.getProfilePhotoPublicId() != null) {
+            MediaDeleteJob.enqueue(outbox, List.of(new MediaRef(p.getProfilePhotoPublicId(), "image")));
+        }
+        persons.delete(p);
     }
 
     private void apply(Person p, PersonRequest req) {
@@ -96,6 +105,7 @@ public class PersonService {
         p.setEducation(blankToNull(req.education()));
         p.setBiography(blankToNull(req.biography()));
         p.setNameMeaning(blankToNull(req.nameMeaning()));
+        p.setOriki(blankToNull(req.oriki()));
         p.setCurrentAddress(blankToNull(req.currentAddress()));
         p.setPhone(blankToNull(req.phone()));
 
@@ -111,6 +121,10 @@ public class PersonService {
         }
 
         String photo = blankToNull(req.profilePhotoPublicId());
+        String oldPhoto = p.getProfilePhotoPublicId();
+        if (oldPhoto != null && !oldPhoto.equals(photo)) {
+            MediaDeleteJob.enqueue(outbox, List.of(new MediaRef(oldPhoto, "image"))); // replaced or removed
+        }
         if (photo == null) {
             p.setProfilePhotoPublicId(null);
             p.setProfilePhotoUrl(null);

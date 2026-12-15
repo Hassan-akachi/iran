@@ -13,6 +13,8 @@ import com.iran.relationship.Relationship;
 import com.iran.relationship.RelationshipDtos.RelationshipResponse;
 import com.iran.relationship.RelationshipRepository;
 import com.iran.relationship.RelationshipType;
+import com.iran.cache.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,8 @@ public class FamilyGraphService {
         this.relationships = relationships;
     }
 
+    /** Cached per family; evicted after any change commits (see cache/GraphCacheEvictor). */
+    @Cacheable(cacheNames = CacheConfig.GRAPH, key = "#familyId")
     @Transactional(readOnly = true)
     public GraphResponse graph(UUID familyId) {
         Family family = families.findById(familyId)

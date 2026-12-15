@@ -19,12 +19,17 @@ public final class NotifyDtos {
             @NotBlank @Size(max = 512) String token,
             @NotNull @Pattern(regexp = "ANDROID|IOS|WEB") String platform) {}
 
-    /** timeZone: an IANA name such as Africa/Lagos or Europe/London. */
+    /**
+     * timeZone: an IANA name such as Africa/Lagos or Europe/London.
+     * emailReminders / weeklyDigest may be left out (older app versions): they then stay as they are.
+     */
     public record ReminderSettings(
             @NotNull Boolean enabled,
             @NotNull @Min(0) @Max(14) Integer daysBefore,
             @NotNull @Min(0) @Max(23) Integer hour,
-            @NotBlank @Size(max = 40) String timeZone) {}
+            @NotBlank @Size(max = 40) String timeZone,
+            Boolean emailReminders,
+            Boolean weeklyDigest) {}
 
     public record NotificationResponse(UUID id, UUID familyId, String kind, String title, String body,
                                        UUID eventId, OffsetDateTime createdAt, boolean read) {

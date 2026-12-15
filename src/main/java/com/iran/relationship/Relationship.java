@@ -10,6 +10,7 @@ import java.util.UUID;
 
 /** One edge in the family graph. */
 @Entity
+@EntityListeners(com.iran.cache.GraphCacheEvictor.class)
 @Table(name = "relationships")
 @Getter
 @Setter

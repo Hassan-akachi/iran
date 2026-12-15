@@ -44,6 +44,8 @@ public final class PersonDtos {
             @Size(max = 200) String education,
             @Size(max = 5000) String biography,
             @Size(max = 200) String nameMeaning,
+            /** Oríkì: praise poetry of the person or their lineage. Line breaks are kept. */
+            @Size(max = 3000) String oriki,
             @Size(max = 250) String currentAddress,
             @Pattern(regexp = "^\\+?[0-9 ()-]{7,20}$", message = "must be a phone number, e.g. +234 803 123 4567")
             String phone,
@@ -72,6 +74,7 @@ public final class PersonDtos {
             String education,
             String biography,
             String nameMeaning,
+            String oriki,
             String currentAddress,
             String phone,
             List<SocialLinkResponse> socialLinks,
@@ -85,7 +88,7 @@ public final class PersonDtos {
             return new PersonResponse(p.getId(), p.displayName(), p.getFirstName(), p.getMiddleName(), p.getLastName(),
                     p.getMaidenName(), p.getPreferredName(), p.getGender(), p.getBirthDate(), p.getDeathDate(),
                     p.isLiving(), p.getPlaceOfBirth(), p.getHometown(), p.getResidence(), p.getOccupation(), p.getEducation(),
-                    p.getBiography(), p.getNameMeaning(), p.getCurrentAddress(), p.getPhone(),
+                    p.getBiography(), p.getNameMeaning(), p.getOriki(), p.getCurrentAddress(), p.getPhone(),
                     p.getSocialLinks().stream().map(s -> new SocialLinkResponse(s.getPlatform(), s.getUrl())).toList(),
                     p.getProfilePhotoPublicId(), p.getProfilePhotoUrl(), generation, p.getCreatedAt(), p.getVersion());
         }

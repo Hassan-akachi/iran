@@ -107,6 +107,7 @@ public class HealthService {
         if (!HealthRules.canAdd(ctx.ownerOf.get(personId), ctx.viewer)) {
             throw new ForbiddenException("Only the person themself can add to a claimed profile's health history");
         }
+        requireHealthConsent(me.getUserId());
         if (req.category().singleValue() && records.findByPersonIdAndCategory(personId, req.category()).isPresent()) {
             throw new ConflictException("This profile already has a " + label(req.category()) + "; edit it instead");
         }
@@ -124,6 +125,7 @@ public class HealthService {
         FamilyMember me = access.require(familyId, Role.VIEWER);
         Context ctx = context(familyId, me);
         HealthRecord r = editable(familyId, personId, recordId, ctx);
+        requireHealthConsent(me.getUserId());
         if (req.version() != null && req.version() != r.getVersion()) {
             throw new ObjectOptimisticLockingFailureException(HealthRecord.class, recordId);
         }
@@ -141,6 +143,20 @@ public class HealthService {
     }
 
     // ---------- helpers ----------
+
+    /**
+     * Health information is sensitive personal data (Nigeria Data Protection Act 2023, s.30), so
+     * writing it needs the writer's explicit consent, given in the app and withdrawable any time.
+     * Reading what others shared does not. The message starts with a code the app recognises.
+     */
+    static final String CONSENT_REQUIRED = "HEALTH_CONSENT_REQUIRED";
+
+    private void requireHealthConsent(UUID userId) {
+        boolean given = users.findById(userId).map(u -> u.getHealthConsentAt() != null).orElse(false);
+        if (!given) {
+            throw new ForbiddenException(CONSENT_REQUIRED + ": please agree to Ìran storing health information first");
+        }
+    }
 
     /** Who is asking, who owns which profile, and the family graph: everything the rules need. */
     private final class Context {
