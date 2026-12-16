@@ -52,7 +52,8 @@ public class GedcomService {
                 .toList();
         List<GedcomWriter.Link> links = relationships.findByFamilyId(familyId).stream()
                 .map(r -> new GedcomWriter.Link(r.getFromPersonId(), r.getToPersonId(),
-                        r.getType() == RelationshipType.PARENT_OF, r.getStartDate()))
+                        r.getType() == RelationshipType.PARENT_OF, r.getStartDate(), r.getParentKind(),
+                        r.getEndReason() == com.iran.relationship.EndReason.DIVORCED, r.getEndDate()))
                 .toList();
         String text = GedcomWriter.write(family.getName(), people, links, LocalDate.now());
         String slug = family.getName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
@@ -119,6 +120,7 @@ public class GedcomService {
             r.setToPersonId(ids.get(l.to()));
             r.setType(l.type() == ImportPlan.LinkType.PARENT_OF ? RelationshipType.PARENT_OF : RelationshipType.SPOUSE_OF);
             r.setStartDate(l.startDate());
+            if (r.getType() == RelationshipType.PARENT_OF) r.setParentKind(com.iran.kinship.ParentKind.BIRTH);
             rels.add(r);
         }
         relationships.saveAll(rels);

@@ -58,6 +58,9 @@ public final class KinshipTerms {
 
     /** The rule's term key for this shape, or null when the language has no word for it. */
     static String keyFor(KinshipShape s, Lang lang) {
+        // "Former stepmother", "former sister-in-law": no catalogue word says "former", so the
+        // English label is clearer than a word that wrongly sounds current. (Ex-spouses have words.)
+        if (s.former() && s.kind() != Kind.SPOUSE) return null;
         return switch (lang) {
             case YO -> yoruba(s);
             case IG -> igbo(s);
@@ -138,6 +141,14 @@ public final class KinshipTerms {
             new Entry("husband_relative", "ẹbí ọkọ", "husband's relative"),
             new Entry("wife_relative", "ẹbí ìyàwó", "wife's relative"),
             new Entry("in_law", "àna", "in-law (e.g. daughter's husband, sister's husband)"),
+            new Entry("co_wife", "orogún", "co-wife: another wife of the same husband"),
+            new Entry("father_wife", "ìyàwó bàbá", "father's wife who is not my mother (stepmother); many families simply say ìyá"),
+            new Entry("mother_husband", "ọkọ ìyá", "mother's husband who is not my father (stepfather)"),
+            new Entry("husband_child", "ọmọ ọkọ", "husband's child with another wife (stepchild)"),
+            new Entry("wife_child", "ọmọ ìyàwó", "wife's child from another marriage (stepchild)"),
+            new Entry("former_husband", "ọkọ tẹ́lẹ̀", "former husband (divorced or separated)"),
+            new Entry("former_wife", "ìyàwó tẹ́lẹ̀", "former wife (divorced or separated)"),
+            new Entry("raised_child", "ọmọ àgbàtọ́", "a child I adopted or raised (fostered), not born to me"),
             new Entry("relative", "ẹbí", "relative"));
 
     private static String yoruba(KinshipShape s) {
@@ -145,13 +156,18 @@ public final class KinshipTerms {
         return switch (s.kind()) {
             case SELF, NOT_RELATED -> null;
             case PARENT -> bySex(g, "father", "mother", "parent");
-            case CHILD -> bySex(g, "son", "daughter", "child");
+            case CHILD -> s.nonBirth() ? "raised_child" : bySex(g, "son", "daughter", "child");
             case SIBLING, COUSIN -> {
                 if (s.kind() == Kind.COUSIN && s.up() != s.down()) yield "relative";
                 if (s.older() == null) yield s.kind() == Kind.SIBLING ? "sibling" : "relative";
                 yield s.older() ? bySex(g, "elder_brother", "elder_sister", "elder_brother")
                         : bySex(g, "younger_brother", "younger_sister", "younger_brother");
             }
+            case CO_SPOUSE -> female(g) ? "co_wife" : null;
+            case STEP_PARENT -> male(s.viaSex()) && female(g) ? "father_wife"
+                    : female(s.viaSex()) && male(g) ? "mother_husband" : null;
+            case STEP_CHILD -> male(s.viaSex()) ? "husband_child" : female(s.viaSex()) ? "wife_child" : null;
+            case STEP_SIBLING -> null;
             case GRANDPARENT -> s.up() == 2 ? bySex(g, "grandfather", "grandmother", "grandfather")
                     : bySex(g, "ancestor_m", "ancestor_f", "ancestor_m");
             case GRANDCHILD -> s.down() == 2 ? "grandchild" : s.down() == 3 ? "great_grandchild" : "descendant";
@@ -164,7 +180,7 @@ public final class KinshipTerms {
                 if (s.down() != 2) yield "relative";
                 yield s.linkOlder() == null ? "sibling_child" : s.linkOlder() ? "elder_sibling_child" : "younger_sibling_child";
             }
-            case SPOUSE -> bySex(g, "husband", "wife", "spouse");
+            case SPOUSE -> s.former() ? bySex(g, "former_husband", "former_wife", null) : bySex(g, "husband", "wife", "spouse");
             case SPOUSE_OF_RELATIVE -> {
                 if (female(g)) yield s.via().kind() == Kind.CHILD ? "son_wife" : "wife_of_family";
                 yield "in_law";
@@ -208,6 +224,12 @@ public final class KinshipTerms {
             new Entry("father_in_law", "nna ọgọ", "father-in-law"),
             new Entry("mother_in_law", "nne ọgọ", "mother-in-law"),
             new Entry("in_law", "ọgọ", "in-law"),
+            new Entry("co_wife", "nwunye di", "co-wife: another wife of the same husband"),
+            new Entry("father_wife", "nwunye nna", "father's wife who is not my mother (stepmother)"),
+            new Entry("mother_husband", "di nne", "mother's husband who is not my father (stepfather)"),
+            new Entry("husband_child", "nwa di", "husband's child with another wife (stepchild)"),
+            new Entry("wife_child", "nwa nwunye", "wife's child from another marriage (stepchild)"),
+            new Entry("raised_child", "nwa nkuchi", "a child I adopted or fostered, not born to me"),
             new Entry("relative", "onye ikwu", "relative"));
 
     private static String igbo(KinshipShape s) {
@@ -215,16 +237,21 @@ public final class KinshipTerms {
         return switch (s.kind()) {
             case SELF, NOT_RELATED -> null;
             case PARENT -> bySex(g, "father", "mother", "parent");
-            case CHILD -> bySex(g, "son", "daughter", "child");
+            case CHILD -> s.nonBirth() ? "raised_child" : bySex(g, "son", "daughter", "child");
             case SIBLING -> bySex(g, "brother", "sister", "sibling");
             case COUSIN -> s.up() == s.down() ? bySex(g, "brother", "sister", "sibling") : "relative";
+            case CO_SPOUSE -> female(g) ? "co_wife" : null;
+            case STEP_PARENT -> male(s.viaSex()) && female(g) ? "father_wife"
+                    : female(s.viaSex()) && male(g) ? "mother_husband" : null;
+            case STEP_CHILD -> male(s.viaSex()) ? "husband_child" : female(s.viaSex()) ? "wife_child" : null;
+            case STEP_SIBLING -> null;
             case GRANDPARENT -> s.up() == 2 ? bySex(g, "grandfather", "grandmother", "relative") : "relative";
             case GRANDCHILD -> s.down() == 2 ? "grandchild" : "relative";
             case AUNT_UNCLE -> s.up() == 2 && s.side() != null
                     ? (s.side() == Side.PATERNAL ? "father_sibling" : "mother_sibling") : "relative";
             case NIECE_NEPHEW -> s.down() == 2 && s.linkSex() != null && s.linkSex() != Gender.UNKNOWN
                     ? (female(s.linkSex()) ? "sister_child" : "brother_child") : "relative";
-            case SPOUSE -> bySex(g, "husband", "wife", "relative");
+            case SPOUSE -> s.former() ? null : bySex(g, "husband", "wife", "relative");
             case SPOUSE_OF_RELATIVE -> female(g) ? "wife_of_family" : "in_law";
             case RELATIVE_OF_SPOUSE -> s.via().kind() == Kind.PARENT
                     ? bySex(g, "father_in_law", "mother_in_law", "in_law") : "in_law";
@@ -260,6 +287,14 @@ public final class KinshipTerms {
             new Entry("wife", "mata", "wife"),
             new Entry("in_law_m", "suruki", "male in-law"),
             new Entry("in_law_f", "surukuwa", "female in-law"),
+            new Entry("co_wife", "kishiya", "co-wife: another wife of the same husband"),
+            new Entry("father_wife", "matar uba", "father's wife who is not my mother (stepmother)"),
+            new Entry("mother_husband", "mijin uwa", "mother's husband who is not my father (stepfather)"),
+            new Entry("stepchild", "agola", "stepchild: my spouse's child from another marriage"),
+            new Entry("former_husband", "tsohon miji", "former husband (divorced or separated)"),
+            new Entry("former_wife", "tsohuwar mata", "former wife (divorced or separated)"),
+            new Entry("raised_son", "ɗan riƙo", "a son I adopted or fostered, not born to me"),
+            new Entry("raised_daughter", "ʼyar riƙo", "a daughter I adopted or fostered, not born to me"),
             new Entry("relative", "dangi", "relative"));
 
     private static String hausa(KinshipShape s) {
@@ -267,7 +302,12 @@ public final class KinshipTerms {
         return switch (s.kind()) {
             case SELF, NOT_RELATED -> null;
             case PARENT -> bySex(g, "father", "mother", "parent");
-            case CHILD -> bySex(g, "son", "daughter", "child");
+            case CHILD -> s.nonBirth() ? bySex(g, "raised_son", "raised_daughter", "raised_son") : bySex(g, "son", "daughter", "child");
+            case CO_SPOUSE -> female(g) ? "co_wife" : null;
+            case STEP_PARENT -> male(s.viaSex()) && female(g) ? "father_wife"
+                    : female(s.viaSex()) && male(g) ? "mother_husband" : null;
+            case STEP_CHILD -> "stepchild";
+            case STEP_SIBLING -> null;
             case SIBLING, COUSIN -> {
                 if (s.kind() == Kind.COUSIN && s.up() != s.down()) yield "relative";
                 if (s.older() == null) yield bySex(g, "brother", "sister", "relative");
@@ -281,7 +321,7 @@ public final class KinshipTerms {
                         : bySex(g, "mother_brother", "mother_sister", "relative");
             }
             case NIECE_NEPHEW -> s.down() == 2 ? bySex(g, "sibling_son", "sibling_daughter", "relative") : "relative";
-            case SPOUSE -> bySex(g, "husband", "wife", "relative");
+            case SPOUSE -> s.former() ? bySex(g, "former_husband", "former_wife", null) : bySex(g, "husband", "wife", "relative");
             case SPOUSE_OF_RELATIVE, RELATIVE_OF_SPOUSE, IN_LAW_OTHER -> bySex(g, "in_law_m", "in_law_f", "in_law_m");
         };
     }
@@ -311,6 +351,16 @@ public final class KinshipTerms {
             new Entry("father_in_law", "beau-père", "father-in-law"), new Entry("mother_in_law", "belle-mère", "mother-in-law"),
             new Entry("son_in_law", "gendre", "son-in-law"), new Entry("daughter_in_law", "belle-fille", "daughter-in-law"),
             new Entry("brother_in_law", "beau-frère", "brother-in-law"), new Entry("sister_in_law", "belle-sœur", "sister-in-law"),
+            new Entry("co_wife", "coépouse", "co-wife"),
+            new Entry("stepfather", "beau-père", "stepfather (mother's husband)"),
+            new Entry("stepmother", "belle-mère", "stepmother (father's wife)"),
+            new Entry("stepson", "beau-fils", "stepson"), new Entry("stepdaughter", "belle-fille", "stepdaughter"),
+            new Entry("stepbrother", "quasi-frère", "stepbrother"), new Entry("stepsister", "quasi-sœur", "stepsister"),
+            new Entry("ex_husband", "ex-mari", "former husband"), new Entry("ex_wife", "ex-épouse", "former wife"),
+            new Entry("adoptive_father", "père adoptif", "adoptive father"), new Entry("adoptive_mother", "mère adoptive", "adoptive mother"),
+            new Entry("adopted_son", "fils adoptif", "adopted son"), new Entry("adopted_daughter", "fille adoptive", "adopted daughter"),
+            new Entry("foster_father", "père d'accueil", "foster father"), new Entry("foster_mother", "mère d'accueil", "foster mother"),
+            new Entry("foster_child", "enfant accueilli", "foster child"),
             new Entry("relative_m", "parent éloigné", "distant relative (male)"),
             new Entry("relative_f", "parente éloignée", "distant relative (female)"));
 
@@ -319,9 +369,22 @@ public final class KinshipTerms {
         String far = bySex(g, "relative_m", "relative_f", "relative_m");
         return switch (s.kind()) {
             case SELF, NOT_RELATED -> null;
-            case PARENT -> bySex(g, "father", "mother", "parent");
-            case CHILD -> bySex(g, "son", "daughter", "child");
-            case SIBLING -> s.half() ? bySex(g, "half_brother", "half_sister", null) : bySex(g, "brother", "sister", null);
+            case PARENT -> switch (s.bond()) {
+                case BIRTH -> bySex(g, "father", "mother", "parent");
+                case ADOPTIVE -> bySex(g, "adoptive_father", "adoptive_mother", null);
+                case FOSTER -> bySex(g, "foster_father", "foster_mother", null);
+            };
+            case CHILD -> switch (s.bond()) {
+                case BIRTH -> bySex(g, "son", "daughter", "child");
+                case ADOPTIVE -> bySex(g, "adopted_son", "adopted_daughter", null);
+                case FOSTER -> "foster_child";
+            };
+            case SIBLING -> s.nonBirth() ? null
+                    : s.half() ? bySex(g, "half_brother", "half_sister", null) : bySex(g, "brother", "sister", null);
+            case CO_SPOUSE -> female(g) ? "co_wife" : null;
+            case STEP_PARENT -> bySex(g, "stepfather", "stepmother", null);
+            case STEP_CHILD -> bySex(g, "stepson", "stepdaughter", null);
+            case STEP_SIBLING -> bySex(g, "stepbrother", "stepsister", null);
             case GRANDPARENT -> s.up() == 2 ? bySex(g, "grandfather", "grandmother", null)
                     : s.up() == 3 ? bySex(g, "great_grandfather", "great_grandmother", null) : null;
             case GRANDCHILD -> s.down() == 2 ? bySex(g, "grandson", "granddaughter", null)
@@ -331,7 +394,7 @@ public final class KinshipTerms {
             case NIECE_NEPHEW -> s.down() == 2 ? bySex(g, "nephew", "niece", null) : far;
             case COUSIN -> s.up() == 2 && s.down() == 2 ? bySex(g, "cousin_m", "cousin_f", "cousin_m")
                     : s.up() == 3 && s.down() == 3 ? bySex(g, "second_cousin_m", "second_cousin_f", "second_cousin_m") : far;
-            case SPOUSE -> bySex(g, "husband", "wife", null);
+            case SPOUSE -> s.former() ? bySex(g, "ex_husband", "ex_wife", null) : bySex(g, "husband", "wife", null);
             case SPOUSE_OF_RELATIVE -> switch (s.via().kind()) {
                 case CHILD -> bySex(g, "son_in_law", "daughter_in_law", null);
                 case SIBLING -> bySex(g, "brother_in_law", "sister_in_law", null);
@@ -377,6 +440,16 @@ public final class KinshipTerms {
             new Entry("son_in_law", "صهر", "son-in-law"), new Entry("daughter_in_law", "كنّة", "daughter-in-law"),
             new Entry("brother_wife", "زوجة الأخ", "brother's wife"), new Entry("sister_husband", "زوج الأخت", "sister's husband"),
             new Entry("in_law_m", "نسيب", "male in-law"), new Entry("in_law_f", "نسيبة", "female in-law"),
+            new Entry("co_wife", "ضرّة", "co-wife"),
+            new Entry("stepfather", "زوج الأم", "stepfather (mother's husband)"),
+            new Entry("stepmother", "زوجة الأب", "stepmother (father's wife)"),
+            new Entry("stepson", "ربيب", "stepson"), new Entry("stepdaughter", "ربيبة", "stepdaughter"),
+            new Entry("ex_husband", "طليق", "former husband"), new Entry("ex_wife", "طليقة", "former wife"),
+            new Entry("adoptive_father", "أب بالتبني", "adoptive father"), new Entry("adoptive_mother", "أم بالتبني", "adoptive mother"),
+            new Entry("adopted_son", "ابن بالتبني", "adopted son"), new Entry("adopted_daughter", "ابنة بالتبني", "adopted daughter"),
+            new Entry("foster_father", "كافل", "foster father or guardian (kafala)"),
+            new Entry("foster_mother", "كافلة", "foster mother or guardian (kafala)"),
+            new Entry("foster_son", "مكفول", "foster son (under kafala)"), new Entry("foster_daughter", "مكفولة", "foster daughter (under kafala)"),
             new Entry("relative_m", "قريب", "relative (male)"), new Entry("relative_f", "قريبة", "relative (female)"));
 
     private static String arabic(KinshipShape s) {
@@ -385,9 +458,22 @@ public final class KinshipTerms {
         boolean paternal = s.side() == Side.PATERNAL;
         return switch (s.kind()) {
             case SELF, NOT_RELATED -> null;
-            case PARENT -> bySex(g, "father", "mother", "parent");
-            case CHILD -> bySex(g, "son", "daughter", "child");
-            case SIBLING -> s.half() ? bySex(g, "half_brother", "half_sister", rel) : bySex(g, "brother", "sister", rel);
+            case PARENT -> switch (s.bond()) {
+                case BIRTH -> bySex(g, "father", "mother", "parent");
+                case ADOPTIVE -> bySex(g, "adoptive_father", "adoptive_mother", rel);
+                case FOSTER -> bySex(g, "foster_father", "foster_mother", rel);
+            };
+            case CHILD -> switch (s.bond()) {
+                case BIRTH -> bySex(g, "son", "daughter", "child");
+                case ADOPTIVE -> bySex(g, "adopted_son", "adopted_daughter", rel);
+                case FOSTER -> bySex(g, "foster_son", "foster_daughter", rel);
+            };
+            case SIBLING -> s.nonBirth() ? null
+                    : s.half() ? bySex(g, "half_brother", "half_sister", rel) : bySex(g, "brother", "sister", rel);
+            case CO_SPOUSE -> female(g) ? "co_wife" : null;
+            case STEP_PARENT -> bySex(g, "stepfather", "stepmother", rel);
+            case STEP_CHILD -> bySex(g, "stepson", "stepdaughter", rel);
+            case STEP_SIBLING -> null;
             case GRANDPARENT -> {
                 if (s.up() > 2) yield bySex(g, "ancestor_m", "ancestor_f", rel);
                 if (s.side() == null) yield bySex(g, "grandfather", "grandmother", rel);
@@ -412,7 +498,7 @@ public final class KinshipTerms {
                         : (male(s.linkSex()) ? "maternal_uncle" : "maternal_aunt"));
                 yield (male(g) ? "son_of_" : "daughter_of_") + through;
             }
-            case SPOUSE -> bySex(g, "husband", "wife", rel);
+            case SPOUSE -> s.former() ? bySex(g, "ex_husband", "ex_wife", rel) : bySex(g, "husband", "wife", rel);
             case SPOUSE_OF_RELATIVE -> switch (s.via().kind()) {
                 case CHILD -> bySex(g, "son_in_law", "daughter_in_law", rel);
                 case SIBLING -> male(s.viaSex()) && female(g) ? "brother_wife"

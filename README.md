@@ -17,7 +17,9 @@ This repository is the backend: a Spring Boot 3 REST API on PostgreSQL. It's bui
 ## Features
 
 - **Family graph:** people connected by parent and spouse relationships. Generations are computed automatically, and cycles are rejected.
-- **Kinship engine:** "How are we related?" returns the exact term, such as *first cousin once removed* or *aunt's husband*, and the path between two people.
+  - **Real family structures:** several wives (polygamous marriages), divorce, separation and widowhood, remarriage, step-families, and birth, adoptive and foster parents. A child can have two parents of each kind, so an adopted child keeps their birth parents on the tree.
+  - Inherited health risks follow birth links only; "close family" for health privacy includes whoever raised you.
+- **Kinship engine:** "How are we related?" returns the exact term, such as *first cousin once removed*, *aunt's husband*, *co-wife*, *former stepmother*, *half-brother* or *adoptive father*, and the path between two people.
 - **Profiles without accounts:** add ancestors and newborns who will never log in. Relatives claim their profile when they join, and everything already linked stays.
 - **Accounts and security:** JWT access tokens, rotating refresh tokens with reuse detection, BCrypt passwords.
 - **Per-family roles:** Owner, Admin, Editor, Contributor, Viewer, enforced on every endpoint.
@@ -102,7 +104,11 @@ erDiagram
     PERSONS ||--o{ PERSON_SOCIAL_LINKS : has
 ```
 
-Only two relationship types are stored: `PARENT_OF` and `SPOUSE_OF`. Everything else (siblings, cousins, in-laws) is derived, so it can never go out of sync.
+Only two relationship types are stored: `PARENT_OF` and `SPOUSE_OF`. Everything else (siblings, cousins, in-laws, step-relatives, co-wives) is derived, so it can never go out of sync.
+
+- `PARENT_OF` carries a `parent_kind`: `BIRTH`, `ADOPTIVE` or `FOSTER`.
+- `SPOUSE_OF` carries `start_date`, `end_date` and an `end_reason`: `DIVORCED`, `SEPARATED` or `WIDOWED`. Divorce makes the words "former" (former wife, former stepmother); widowhood doesn't.
+- A step-relation through a divorce only exists if the child was born before it: a baby born to your ex-wife's new marriage was never your stepchild.
 
 ## Getting started
 
@@ -153,7 +159,7 @@ All routes are under `/api/v1`. Errors use [RFC 9457](https://www.rfc-editor.org
 | Families | `GET /families` · `POST /families` · `GET /families/{id}` · `PUT /families/{id}` · `DELETE /families/{id}` | member / any / Viewer / Admin / Owner |
 | Tree | `GET /families/{id}/graph` · `GET /families/{id}/kinship?from=&to=` | Viewer |
 | People | `GET`, `POST /families/{id}/persons` · `GET`, `PUT`, `DELETE /families/{id}/persons/{personId}` | Viewer to read, Editor to change |
-| Relationships | `POST`, `DELETE /families/{id}/relationships` | Editor |
+| Relationships | `POST /families/{id}/relationships` · `PUT`, `DELETE …/relationships/{relId}` (PUT records a divorce, a widowhood, a wedding date, or changes birth/adoptive/foster) | Editor |
 | Members | `GET /families/{id}/members` · `PATCH`, `DELETE …/members/{memberId}` · `PUT …/members/me/person` | Viewer / Admin / Viewer |
 | Invites | `GET`, `POST`, `DELETE /families/{id}/invites` · `GET /invites/{code}` · `POST /invites/{code}/accept` | Admin / logged in |
 | Memories | `GET`, `POST /families/{id}/memories` · `GET`, `PUT`, `DELETE …/memories/{memoryId}` · `GET /families/{id}/generations` | Viewer / Contributor / creator or Editor |
@@ -314,7 +320,17 @@ src/main/java/com/iran
 src/main/resources/db/migration   V1–V15 Flyway migrations
 ```
 
+## Roadmap
 
+- [x] Integration tests with Testcontainers
+- [x] Rate limiting on login, sign-up and invite codes (token buckets)
+- [x] Cache for the tree graph (Caffeine or Redis), invalidated after commit
+- [x] Email reminders and a weekly family digest
+- [x] Background jobs: transactional outbox in PostgreSQL, media clean-up, retries, dead letters
+- [x] Health history with per-record privacy
+- [x] GEDCOM import/export (printable tree PDF is drawn in the app)
+- [x] In-app account deletion
+- [x] Structured logging, Prometheus metrics, tracing
 
 
 ## Privacy Policy and Terms of Use

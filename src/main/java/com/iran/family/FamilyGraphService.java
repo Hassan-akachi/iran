@@ -78,8 +78,11 @@ public class FamilyGraphService {
         FamilyGraph g = new FamilyGraph();
         for (Person p : people) g.addPerson(p.getId(), p.displayName(), p.getGender(), p.getBirthDate());
         for (Relationship r : rels) {
-            if (r.getType() == RelationshipType.PARENT_OF) g.addParentOf(r.getFromPersonId(), r.getToPersonId());
-            else g.addSpouses(r.getFromPersonId(), r.getToPersonId());
+            if (r.getType() == RelationshipType.PARENT_OF) {
+                g.addParentOf(r.getFromPersonId(), r.getToPersonId(), r.getParentKind());
+            } else {
+                g.addSpouses(r.getFromPersonId(), r.getToPersonId(), r.endedByChoice(), r.getEndDate());
+            }
         }
         return g;
     }

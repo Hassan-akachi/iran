@@ -118,4 +118,28 @@ class GedcomTest {
         assertThatThrownBy(() -> ImportPlan.of(GedcomReader.read(sb.toString())))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("5000");
     }
+
+    @Test
+    void exportsAdoptionAndDivorce() {
+        UUID dad = UUID.randomUUID(), mum = UUID.randomUUID(), kid = UUID.randomUUID(),
+                aunt = UUID.randomUUID(), uncle = UUID.randomUUID();
+        List<GedcomWriter.Person> people = List.of(
+                new GedcomWriter.Person(dad, "Pa", null, "A", null, null, Gender.MALE, null, null, true, null, null, null),
+                new GedcomWriter.Person(mum, "Ma", null, "A", null, null, Gender.FEMALE, null, null, true, null, null, null),
+                new GedcomWriter.Person(kid, "Kid", null, "A", null, null, Gender.FEMALE, null, null, true, null, null, null),
+                new GedcomWriter.Person(aunt, "Aunt", null, "B", null, null, Gender.FEMALE, null, null, true, null, null, null),
+                new GedcomWriter.Person(uncle, "Uncle", null, "B", null, null, Gender.MALE, null, null, true, null, null, null));
+        List<GedcomWriter.Link> links = List.of(
+                new GedcomWriter.Link(dad, mum, false, LocalDate.of(1990, 1, 1), null, true, LocalDate.of(1999, 5, 1)),
+                new GedcomWriter.Link(uncle, aunt, false, null),
+                new GedcomWriter.Link(dad, kid, true, null),
+                new GedcomWriter.Link(mum, kid, true, null),
+                new GedcomWriter.Link(aunt, kid, true, null, com.iran.kinship.ParentKind.ADOPTIVE, false, null),
+                new GedcomWriter.Link(uncle, kid, true, null, com.iran.kinship.ParentKind.ADOPTIVE, false, null));
+
+        String ged = GedcomWriter.write("Test", people, links, LocalDate.of(2026, 12, 16));
+        assertThat(ged).contains("1 DIV\n2 DATE 1 MAY 1999");
+        assertThat(ged).contains("2 PEDI adopted");
+        assertThat(ged.split("1 FAMC", -1)).hasSize(3);   // the child belongs to two families
+    }
 }

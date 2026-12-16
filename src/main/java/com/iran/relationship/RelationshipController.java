@@ -30,6 +30,14 @@ public class RelationshipController {
         return RelationshipResponse.from(service.create(familyId, request));
     }
 
+    /** Change a link's details: wedding date, divorce/widowhood, or birth/adoptive/foster. */
+    @PutMapping("/{relationshipId}")
+    public RelationshipResponse update(@PathVariable UUID familyId, @PathVariable UUID relationshipId,
+                                       @RequestBody RelationshipDtos.RelationshipUpdate request) {
+        access.require(familyId, Role.EDITOR);
+        return RelationshipResponse.from(service.update(familyId, relationshipId, request));
+    }
+
     @DeleteMapping("/{relationshipId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID familyId, @PathVariable UUID relationshipId) {

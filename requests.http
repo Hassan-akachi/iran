@@ -76,6 +76,25 @@ Content-Type: application/json
 
 { "fromPersonId": "{{ire}}", "toPersonId": "{{adewale}}", "type": "PARENT_OF" }
 
+### Adopt: Femi becomes Toyin's adoptive father (she keeps her birth parents too)
+POST {{base}}/families/{{family}}/relationships
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "fromPersonId": "a0000000-0000-0000-0000-000000000019", "toPersonId": "a0000000-0000-0000-0000-000000000031",
+  "type": "PARENT_OF", "parentKind": "ADOPTIVE", "startDate": "2007-03-01" }
+
+### Record a divorce on an existing marriage (id from GET /graph → relationships)
+PUT {{base}}/families/{{family}}/relationships/{{marriageId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "startDate": "1965-01-10", "endDate": "1973-06-01", "endReason": "DIVORCED" }
+
+### How is Pa Adewale's third wife related to his first son? → "former stepmother"
+GET {{base}}/families/{{family}}/kinship?from=a0000000-0000-0000-0000-000000000003&to=a0000000-0000-0000-0000-000000000020
+Authorization: Bearer {{token}}
+
 ### ---------- MEMBERS & INVITES ----------
 
 ### Who has access to this family?

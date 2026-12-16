@@ -24,7 +24,7 @@ public final class HealthRules {
 
     /**
      * "Close family" of a person: parents, children, siblings, spouses, grandparents, grandchildren.
-     * The person themself is included.
+     * The person themself is included. Adoptive and foster parents count: they raised them.
      */
     public static Set<UUID> closeFamily(FamilyGraph g, UUID person) {
         Set<UUID> out = new HashSet<>();
@@ -75,13 +75,14 @@ public final class HealthRules {
      * Blood relatives of a person within [maxDegree], with their degree: parent = 1,
      * grandparent or sibling = 2, aunt/uncle = 3, first cousin = 4. Spouses are not blood.
      * Degree = steps up to the closest shared ancestor + steps down from it.
+     * BIRTH links only: an adoptive father's diabetes isn't in an adopted child's genes.
      */
     public static Map<UUID, Integer> bloodRelatives(FamilyGraph g, UUID person, int maxDegree) {
-        Map<UUID, Integer> mine = g.ancestorsWithDistance(person);
+        Map<UUID, Integer> mine = g.ancestorsWithDistance(person, FamilyGraph.BIRTH_ONLY);
         Map<UUID, Integer> out = new HashMap<>();
         for (FamilyGraph.Node n : g.nodes()) {
             if (n.id().equals(person)) continue;
-            Map<UUID, Integer> theirs = g.ancestorsWithDistance(n.id());
+            Map<UUID, Integer> theirs = g.ancestorsWithDistance(n.id(), FamilyGraph.BIRTH_ONLY);
             int best = Integer.MAX_VALUE;
             for (Map.Entry<UUID, Integer> e : mine.entrySet()) {
                 Integer down = theirs.get(e.getKey());
