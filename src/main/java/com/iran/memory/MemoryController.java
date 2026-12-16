@@ -61,6 +61,13 @@ public class MemoryController {
         return service.update(familyId, memoryId, request);
     }
 
+    /** Change who may see a memory (the writer only). Body: {audience, audienceAnchorId?, viewerPersonIds?} */
+    @PutMapping("/memories/{memoryId}/audience")
+    public MemoryResponse setAudience(@PathVariable UUID familyId, @PathVariable UUID memoryId,
+                                      @Valid @RequestBody MemoryDtos.AudienceRequest request) {
+        return service.setAudience(familyId, memoryId, request);
+    }
+
     @DeleteMapping("/memories/{memoryId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID familyId, @PathVariable UUID memoryId) {

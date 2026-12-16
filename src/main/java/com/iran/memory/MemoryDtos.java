@@ -58,7 +58,15 @@ public final class MemoryDtos {
             int version,
             Audience audience,
             UUID audienceAnchorId,
-            List<UUID> viewerPersonIds) {}
+            List<UUID> viewerPersonIds,
+            /** Only the writer may change who sees it. */
+            boolean canChangeAudience) {}
+
+    /** PUT /memories/{id}/audience: change only who may see it, nothing else. */
+    public record AudienceRequest(
+            @NotNull Audience audience,
+            UUID audienceAnchorId,
+            @Size(max = 100) List<UUID> viewerPersonIds) {}
 
     /** One person in an audience preview: "Mama Abike · has an account". */
     public record AudienceMember(UUID personId, String name, boolean hasAccount) {}

@@ -102,7 +102,8 @@ public class MemoryService {
         memory.setFamilyId(familyId);
         memory.setCreatedBy(me.getUserId());
         apply(memory, familyId, req);
-        applyAudience(memory, req, me, graphService.loadGraph(familyId), true);
+        applyAudience(memory, req.audience(), req.audienceAnchorId(), req.viewerPersonIds(), me,
+                graphService.loadGraph(familyId), true);
         memories.save(memory);
         saveMedia(memory.getId(), familyId, req.media());
 
@@ -122,7 +123,7 @@ public class MemoryService {
             throw new ObjectOptimisticLockingFailureException(Memory.class, memoryId);
         }
         apply(memory, familyId, req);
-        applyAudience(memory, req, me, graph, false);
+        applyAudience(memory, req.audience(), req.audienceAnchorId(), req.viewerPersonIds(), me, graph, false);
         List<MemoryMedia> before = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId));
         media.deleteByMemoryId(memoryId);
         media.flush();
@@ -229,6 +230,20 @@ public class MemoryService {
         return new AudiencePreview(audience, anchor, list);
     }
 
+    /** Change only who may see a memory. The writer only; others get 403 (or 404 if hidden from them). */
+    @Transactional
+    public MemoryResponse setAudience(UUID familyId, UUID memoryId, AudienceRequest req) {
+        FamilyMember me = access.require(familyId, Role.VIEWER);
+        FamilyGraph graph = graphService.loadGraph(familyId);
+        Memory memory = findVisible(familyId, memoryId, me, graph);
+        if (!memory.getCreatedBy().equals(me.getUserId())) {
+            throw new ForbiddenException("Only the person who added this memory can change who sees it");
+        }
+        applyAudience(memory, req.audience(), req.audienceAnchorId(), req.viewerPersonIds(), me, graph, false);
+        memories.saveAndFlush(memory);   // flush so the response carries the new version
+        return toResponses(List.of(memory), me).get(0);
+    }
+
     /** The reader's facts for the SQL privacy filter (see MemorySearch). */
     private static MemorySearch.Reader reader(FamilyMember me, FamilyGraph graph) {
         UUID person = me.getPersonId();
@@ -269,17 +284,18 @@ public class MemoryService {
      * Sets who may see the memory. On update a null audience keeps it as it is, and only the
      * writer may change it: an editor tidying a typo must not widen someone's private memory.
      */
-    private void applyAudience(Memory memory, MemoryRequest req, FamilyMember me, FamilyGraph graph, boolean creating) {
-        if (req.audience() == null) {
+    private void applyAudience(Memory memory, Audience audience, UUID anchorId, List<UUID> chosen,
+                               FamilyMember me, FamilyGraph graph, boolean creating) {
+        if (audience == null) {
             if (creating) memory.setAudience(Audience.FAMILY);
             return;
         }
         UUID anchor = null;
         Set<UUID> viewers = new LinkedHashSet<>();
-        switch (req.audience()) {
-            case NUCLEAR, EXTENDED -> anchor = anchorOrMe(req.audienceAnchorId(), me, graph);
+        switch (audience) {
+            case NUCLEAR, EXTENDED -> anchor = anchorOrMe(anchorId, me, graph);
             case PEOPLE -> {
-                if (req.viewerPersonIds() != null) viewers.addAll(req.viewerPersonIds());
+                if (chosen != null) viewers.addAll(chosen);
                 if (viewers.isEmpty()) throw new DomainRuleException("Choose at least one person who can see this memory");
                 for (UUID v : viewers) {
                     if (!graph.contains(v)) throw new NotFoundException("Person " + v + " not found in this family");
@@ -287,14 +303,14 @@ public class MemoryService {
             }
             case FAMILY -> { }
         }
-        boolean changed = memory.getAudience() != req.audience()
+        boolean changed = memory.getAudience() != audience
                 || !Objects.equals(memory.getAudienceAnchor(), anchor)
                 || !memory.getViewerPersonIds().equals(viewers);
         if (!changed) return;
         if (!creating && !memory.getCreatedBy().equals(me.getUserId())) {
             throw new ForbiddenException("Only the person who added this memory can change who sees it");
         }
-        memory.setAudience(req.audience());
+        memory.setAudience(audience);
         memory.setAudienceAnchor(anchor);
         memory.getViewerPersonIds().clear();
         memory.getViewerPersonIds().addAll(viewers);
@@ -381,7 +397,8 @@ public class MemoryService {
                 m.getCreatedBy(), names.get(m.getCreatedBy()),
                 MemoryRules.canEdit(me.getRole(), m.getCreatedBy().equals(me.getUserId())),
                 m.getCreatedAt(), m.getVersion(),
-                m.getAudience(), m.getAudienceAnchor(), List.copyOf(m.getViewerPersonIds()))).toList();
+                m.getAudience(), m.getAudienceAnchor(), List.copyOf(m.getViewerPersonIds()),
+                m.getCreatedBy().equals(me.getUserId()))).toList();
     }
 
     private static String blankToNull(String s) {

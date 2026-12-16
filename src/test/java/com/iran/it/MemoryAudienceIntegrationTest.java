@@ -62,6 +62,15 @@ class MemoryAudienceIntegrationTest extends IntegrationTest {
         assertThat(after.get("audience")).isEqualTo("NUCLEAR");
         assertThat(after.get("title")).isEqualTo("Sunday jollof rice");
 
+        // Later, Pa changes his mind: only Mama and Segun. Segun may not change it himself.
+        Map<String, Object> narrow = Map.of("audience", "PEOPLE", "viewerPersonIds", List.of(mama));
+        assertThat(call(HttpMethod.PUT, base + "/memories/" + household + "/audience", segunUser, narrow).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        Map<String, Object> changed = ok(call(HttpMethod.PUT, base + "/memories/" + household + "/audience", paUser, narrow));
+        assertThat(changed.get("audience")).isEqualTo("PEOPLE");
+        assertThat(changed.get("canChangeAudience")).isEqualTo(true);
+        assertThat(titles(segunUser, base)).containsExactly("Reunion");
+
         // The preview names the household and says who has an account.
         Map<String, Object> preview = ok(call(HttpMethod.GET, base + "/memories/audience-preview?audience=NUCLEAR", paUser, null));
         List<Map<String, Object>> members = (List<Map<String, Object>>) preview.get("members");
