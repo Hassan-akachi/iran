@@ -107,6 +107,11 @@ iran:
     cloud-name: ${CLOUDINARY_CLOUD_NAME:}
     api-key: ${CLOUDINARY_API_KEY:}
     api-secret: ${CLOUDINARY_API_SECRET:}
+  media:
+    # How long a photo/video link from the API works (signed, see MediaLinks). 60m by default.
+    link-ttl: ${MEDIA_LINK_TTL:60m}
+    # Files uploaded before V19 are moved to protected delivery in batches (0 = off).
+    protect-batch: ${MEDIA_PROTECT_BATCH:20}
   cors:
     # Comma-separated. Add your Flutter web URL when you deploy it.
     allowed-origins: ${CORS_ORIGINS:http://localhost:5000,http://localhost:8081}
