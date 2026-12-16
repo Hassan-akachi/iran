@@ -86,8 +86,8 @@ public class AccountService {
 
         // Media in memories they created (those memories are deleted with the account).
         files.addAll(jdbc.query("""
-                SELECT mm.public_id, mm.kind FROM memory_media mm JOIN memories m ON m.id = mm.memory_id
-                WHERE m.created_by = ?""", (rs, i) -> media(rs.getString(1), rs.getString(2)), uid));
+                SELECT mm.public_id, mm.kind, mm.delivery FROM memory_media mm JOIN memories m ON m.id = mm.memory_id
+                WHERE m.created_by = ?""", (rs, i) -> media(rs.getString(1), rs.getString(2), rs.getString(3)), uid));
 
         // Health information about them, whoever wrote it.
         for (UUID personId : claimed) {
@@ -107,8 +107,8 @@ public class AccountService {
 
     private List<CloudinaryService.MediaRef> familyFiles(UUID familyId) {
         List<CloudinaryService.MediaRef> out = new ArrayList<>(jdbc.query("""
-                SELECT mm.public_id, mm.kind FROM memory_media mm JOIN memories m ON m.id = mm.memory_id
-                WHERE m.family_id = ?""", (rs, i) -> media(rs.getString(1), rs.getString(2)), familyId));
+                SELECT mm.public_id, mm.kind, mm.delivery FROM memory_media mm JOIN memories m ON m.id = mm.memory_id
+                WHERE m.family_id = ?""", (rs, i) -> media(rs.getString(1), rs.getString(2), rs.getString(3)), familyId));
         out.addAll(jdbc.query("SELECT profile_photo_public_id FROM persons WHERE family_id = ? AND profile_photo_public_id IS NOT NULL",
                 (rs, i) -> new CloudinaryService.MediaRef(rs.getString(1), "image"), familyId));
         out.addAll(jdbc.query("SELECT logo_public_id FROM families WHERE id = ? AND logo_public_id IS NOT NULL",
@@ -116,7 +116,7 @@ public class AccountService {
         return out;
     }
 
-    private static CloudinaryService.MediaRef media(String publicId, String kind) {
-        return new CloudinaryService.MediaRef(publicId, "PHOTO".equals(kind) ? "image" : "video");
+    private static CloudinaryService.MediaRef media(String publicId, String kind, String delivery) {
+        return new CloudinaryService.MediaRef(publicId, "PHOTO".equals(kind) ? "image" : "video", delivery);
     }
 }

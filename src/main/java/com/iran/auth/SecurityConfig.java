@@ -46,6 +46,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         // The Privacy Policy and Terms must be readable before sign-up (and by app stores).
                         .requestMatchers("/legal/**", "/api/v1/legal/**", "/email/unsubscribe").permitAll()
+                        // Media links carry their own signature and expiry (MediaLinks): no token needed.
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/media/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/prometheus", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()));

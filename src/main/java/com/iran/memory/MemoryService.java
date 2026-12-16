@@ -10,6 +10,9 @@ import com.iran.kinship.FamilyGraph;
 import com.iran.jobs.MediaDeleteJob;
 import com.iran.jobs.Outbox;
 import com.iran.media.CloudinaryService;
+import com.iran.media.CloudinaryService.Variant;
+import com.iran.media.MediaKind;
+import com.iran.media.MediaLinks;
 import com.iran.media.CloudinaryService.MediaRef;
 import com.iran.media.CloudinaryService.UploadSignature;
 import com.iran.member.FamilyAccess;
@@ -47,11 +50,13 @@ public class MemoryService {
     private final FamilyAccess access;
     private final Outbox outbox;
     private final FamilyMemberRepository members;
+    private final MediaLinks links;
 
     public MemoryService(MemoryRepository memories, MemoryMediaRepository media, MemorySearch search,
                          IdempotencyKeyRepository idempotencyKeys, PersonRepository persons, UserRepository users,
                          FamilyGraphService graphService, CloudinaryService cloudinary, FamilyAccess access,
-                         Outbox outbox, FamilyMemberRepository members) {
+                         Outbox outbox, FamilyMemberRepository members, MediaLinks links) {
+        this.links = links;
         this.outbox = outbox;
         this.members = members;
         this.memories = memories;
@@ -67,9 +72,9 @@ public class MemoryService {
 
     // ---------- uploads ----------
 
-    public UploadSignature uploadSignature(UUID familyId) {
+    public UploadSignature uploadSignature(UUID familyId, boolean protect) {
         access.require(familyId, Role.CONTRIBUTOR);
-        return cloudinary.signUpload(familyId);
+        return cloudinary.signUpload(familyId, protect);
     }
 
     // ---------- create / update / delete ----------
@@ -105,7 +110,7 @@ public class MemoryService {
         applyAudience(memory, req.audience(), req.audienceAnchorId(), req.viewerPersonIds(), me,
                 graphService.loadGraph(familyId), true);
         memories.save(memory);
-        saveMedia(memory.getId(), familyId, req.media());
+        saveMedia(memory.getId(), familyId, req.media(), Map.of());
 
         if (idempotencyKey != null) {
             idempotencyKeys.save(new IdempotencyKey(me.getUserId(), idempotencyKey, memory.getId()));
@@ -127,12 +132,14 @@ public class MemoryService {
         List<MemoryMedia> before = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId));
         media.deleteByMemoryId(memoryId);
         media.flush();
-        saveMedia(memoryId, familyId, req.media());
+        // A file kept from before keeps its delivery type: the app doesn't send it back on edits.
+        saveMedia(memoryId, familyId, req.media(), before.stream()
+                .collect(Collectors.toMap(MemoryMedia::getPublicId, MemoryMedia::getDelivery, (a, b) -> a)));
         // Files taken out of the memory are deleted from Cloudinary in the background.
         Set<String> kept = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId)).stream()
                 .map(MemoryMedia::getPublicId).collect(Collectors.toSet());
         MediaDeleteJob.enqueue(outbox, before.stream().filter(m -> !kept.contains(m.getPublicId()))
-                .map(m -> new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()))).toList());
+                .map(MemoryService::fileOf).toList());
         return toResponses(List.of(memory), me).get(0);
     }
 
@@ -152,7 +159,7 @@ public class MemoryService {
         }
         requireEdit(me, memory);
         MediaDeleteJob.enqueue(outbox, media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId)).stream()
-                .map(m -> new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()))).toList());
+                .map(MemoryService::fileOf).toList());
         memories.delete(memory);
     }
 
@@ -346,7 +353,7 @@ public class MemoryService {
         memory.getPersonIds().addAll(tagged);
     }
 
-    private void saveMedia(UUID memoryId, UUID familyId, List<MediaInput> inputs) {
+    private void saveMedia(UUID memoryId, UUID familyId, List<MediaInput> inputs, Map<String, String> known) {
         if (inputs == null || inputs.isEmpty()) return;
         List<MemoryMedia> rows = new ArrayList<>();
         for (int i = 0; i < inputs.size(); i++) {
@@ -358,12 +365,34 @@ public class MemoryService {
             row.setMemoryId(memoryId);
             row.setKind(in.kind());
             row.setPublicId(in.publicId());
+            row.setDelivery(known.getOrDefault(in.publicId(), in.delivery() == null ? CloudinaryService.PUBLIC : in.delivery()));
+            // The stored addresses are only a record of the file; readers get signed links (MediaLinks).
             row.setUrl(cloudinary.url(in.kind(), in.publicId()));
             row.setThumbnailUrl(cloudinary.thumbnailUrl(in.kind(), in.publicId()));
             row.setPosition(i);
             rows.add(row);
         }
         media.saveAll(rows);
+    }
+
+    /**
+     * Readers never get a Cloudinary address: they get our own links, signed and valid for about
+     * an hour. Only someone who may see the memory reaches this line, so holding a fresh link
+     * means you were allowed to see the file recently.
+     */
+    private MediaResponse linksFor(MemoryMedia m) {
+        String base = MediaLinks.baseUrl(currentRequest());
+        String thumb = m.getKind() == MediaKind.AUDIO ? null : base + links.path(m.getId(), Variant.THUMB);
+        return new MediaResponse(m.getId(), m.getKind(), base + links.path(m.getId(), Variant.FULL), thumb);
+    }
+
+    private static jakarta.servlet.http.HttpServletRequest currentRequest() {
+        var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        return attrs instanceof org.springframework.web.context.request.ServletRequestAttributes s ? s.getRequest() : null;
+    }
+
+    private static MediaRef fileOf(MemoryMedia m) {
+        return new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()), m.getDelivery());
     }
 
     private Memory find(UUID familyId, UUID memoryId) {
@@ -384,7 +413,7 @@ public class MemoryService {
 
         Map<UUID, List<MediaResponse>> mediaByMemory = media.findByMemoryIdInOrderByPositionAsc(ids).stream()
                 .collect(Collectors.groupingBy(MemoryMedia::getMemoryId, LinkedHashMap::new,
-                        Collectors.mapping(x -> new MediaResponse(x.getId(), x.getKind(), x.getUrl(), x.getThumbnailUrl()),
+                        Collectors.mapping(this::linksFor,
                                 Collectors.toList())));
 
         Set<UUID> creatorIds = page.stream().map(Memory::getCreatedBy).collect(Collectors.toSet());

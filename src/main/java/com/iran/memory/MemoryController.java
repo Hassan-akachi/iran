@@ -79,8 +79,10 @@ public class MemoryController {
      * then upload straight to Cloudinary. Both paths do the same thing.
      */
     @PostMapping({"/uploads/signature", "/memories/upload-signature"})
-    public UploadSignature uploadSignature(@PathVariable UUID familyId) {
-        return service.uploadSignature(familyId);
+    public UploadSignature uploadSignature(@PathVariable UUID familyId,
+                                           @RequestParam(name = "protected", defaultValue = "false") boolean protect) {
+        // ?protected=true for memory photos, videos and voice notes; profile photos and logos stay public.
+        return service.uploadSignature(familyId, protect);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.iran.memory;
 
+import com.iran.media.CloudinaryService;
 import com.iran.media.MediaKind;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -38,4 +39,8 @@ public class MemoryMedia {
 
     @Column(nullable = false)
     private int position;
+
+    /** Cloudinary delivery type: "upload" (public, before V19) or "authenticated" (signed only). */
+    @Column(nullable = false, length = 16)
+    private String delivery = CloudinaryService.PUBLIC;
 }

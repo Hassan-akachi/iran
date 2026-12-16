@@ -19,7 +19,14 @@ public final class MemoryDtos {
     /** A file the app already uploaded to Cloudinary (publicId comes from Cloudinary's response). */
     public record MediaInput(
             @NotBlank @Size(max = 255) String publicId,
-            @NotNull MediaKind kind) {}
+            @NotNull MediaKind kind,
+            /** "authenticated" when the app uploaded it protected (v0.20+); null/"upload" from older apps. */
+            @jakarta.validation.constraints.Pattern(regexp = "upload|authenticated") String delivery) {
+
+        public MediaInput(String publicId, MediaKind kind) {
+            this(publicId, kind, null);
+        }
+    }
 
     public record MemoryRequest(
             @NotNull MemoryScope scope,

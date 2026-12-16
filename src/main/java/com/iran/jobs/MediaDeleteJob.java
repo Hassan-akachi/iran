@@ -26,7 +26,9 @@ public class MediaDeleteJob implements JobHandler {
 
     @Override
     public void handle(JsonNode p) throws Exception {
-        cloudinary.destroy(new MediaRef(p.get("publicId").asText(), p.get("resourceType").asText()));
+        // "type" is missing from jobs queued before V19: those files were public uploads.
+        String type = p.hasNonNull("type") ? p.get("type").asText() : CloudinaryService.PUBLIC;
+        cloudinary.destroy(new MediaRef(p.get("publicId").asText(), p.get("resourceType").asText(), type));
     }
 
     /** Queue deletions (inside the caller's transaction). */
