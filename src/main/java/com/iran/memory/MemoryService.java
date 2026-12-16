@@ -14,6 +14,7 @@ import com.iran.media.CloudinaryService.MediaRef;
 import com.iran.media.CloudinaryService.UploadSignature;
 import com.iran.member.FamilyAccess;
 import com.iran.member.FamilyMember;
+import com.iran.member.FamilyMemberRepository;
 import com.iran.member.Role;
 import com.iran.memory.MemoryDtos.*;
 import com.iran.person.Person;
@@ -45,12 +46,14 @@ public class MemoryService {
     private final CloudinaryService cloudinary;
     private final FamilyAccess access;
     private final Outbox outbox;
+    private final FamilyMemberRepository members;
 
     public MemoryService(MemoryRepository memories, MemoryMediaRepository media, MemorySearch search,
                          IdempotencyKeyRepository idempotencyKeys, PersonRepository persons, UserRepository users,
                          FamilyGraphService graphService, CloudinaryService cloudinary, FamilyAccess access,
-                         Outbox outbox) {
+                         Outbox outbox, FamilyMemberRepository members) {
         this.outbox = outbox;
+        this.members = members;
         this.memories = memories;
         this.media = media;
         this.search = search;
@@ -99,6 +102,7 @@ public class MemoryService {
         memory.setFamilyId(familyId);
         memory.setCreatedBy(me.getUserId());
         apply(memory, familyId, req);
+        applyAudience(memory, req, me, graphService.loadGraph(familyId), true);
         memories.save(memory);
         saveMedia(memory.getId(), familyId, req.media());
 
@@ -111,12 +115,14 @@ public class MemoryService {
     @Transactional
     public MemoryResponse update(UUID familyId, UUID memoryId, MemoryRequest req) {
         FamilyMember me = access.require(familyId, Role.CONTRIBUTOR);
-        Memory memory = find(familyId, memoryId);
+        FamilyGraph graph = graphService.loadGraph(familyId);
+        Memory memory = findVisible(familyId, memoryId, me, graph);   // can't edit what you can't see
         requireEdit(me, memory);
         if (req.version() != null && req.version() != memory.getVersion()) {
             throw new ObjectOptimisticLockingFailureException(Memory.class, memoryId);
         }
         apply(memory, familyId, req);
+        applyAudience(memory, req, me, graph, false);
         List<MemoryMedia> before = media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId));
         media.deleteByMemoryId(memoryId);
         media.flush();
@@ -138,6 +144,11 @@ public class MemoryService {
     public void delete(UUID familyId, UUID memoryId) {
         FamilyMember me = access.require(familyId, Role.CONTRIBUTOR);
         Memory memory = find(familyId, memoryId);
+        // Editors may remove any memory to moderate, even one they can't read; anyone else
+        // gets the same 404 as for a memory that doesn't exist.
+        if (!me.getRole().atLeast(Role.EDITOR)) {
+            requireVisible(memory, me, graphService.loadGraph(familyId));
+        }
         requireEdit(me, memory);
         MediaDeleteJob.enqueue(outbox, media.findByMemoryIdInOrderByPositionAsc(List.of(memoryId)).stream()
                 .map(m -> new MediaRef(m.getPublicId(), MediaDeleteJob.resourceType(m.getKind().name()))).toList());
@@ -149,7 +160,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public MemoryResponse get(UUID familyId, UUID memoryId) {
         FamilyMember me = access.require(familyId, Role.VIEWER);
-        return toResponses(List.of(find(familyId, memoryId)), me).get(0);
+        return toResponses(List.of(findVisible(familyId, memoryId, me, graphService.loadGraph(familyId))), me).get(0);
     }
 
     /** Ask for one more row than needed: if it exists, there is a next page. */
@@ -167,7 +178,7 @@ public class MemoryService {
             }
         }
 
-        List<Memory> rows = search.find(familyId, filter, after, pageSize + 1);
+        List<Memory> rows = search.find(familyId, filter, after, pageSize + 1, reader(me, graphService.loadGraph(familyId)));
         boolean hasMore = rows.size() > pageSize;
         List<Memory> page = hasMore ? rows.subList(0, pageSize) : rows;
 
@@ -182,17 +193,111 @@ public class MemoryService {
     /** One card per generation on the tree, with how many people and generation memories it has. */
     @Transactional(readOnly = true)
     public List<GenerationAlbum> generationAlbums(UUID familyId) {
-        access.require(familyId, Role.VIEWER);
-        Map<UUID, Integer> generations = graphService.loadGraph(familyId).generations();
+        FamilyMember me = access.require(familyId, Role.VIEWER);
+        FamilyGraph graph = graphService.loadGraph(familyId);
+        Map<UUID, Integer> generations = graph.generations();
         Map<Integer, Long> people = generations.values().stream()
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
-        Map<Integer, Long> counts = new HashMap<>();
-        for (Object[] row : memories.countByGeneration(familyId)) {
-            counts.put(((Number) row[0]).intValue(), ((Number) row[1]).longValue());
-        }
+        Map<Integer, Long> counts = search.countByGeneration(familyId, reader(me, graph));   // only what I may see
         return people.keySet().stream().sorted()
                 .map(g -> new GenerationAlbum(g, people.get(g), counts.getOrDefault(g, 0L)))
                 .toList();
+    }
+
+    // ---------- audience ----------
+
+    /**
+     * "Who will see this?" for NUCLEAR, EXTENDED or FAMILY, shown before saving.
+     * anchorPersonId null = the reader's own profile.
+     */
+    @Transactional(readOnly = true)
+    public AudiencePreview previewAudience(UUID familyId, Audience audience, UUID anchorPersonId) {
+        FamilyMember me = access.require(familyId, Role.VIEWER);
+        if (audience == Audience.PEOPLE) {
+            throw new DomainRuleException("PEOPLE has no computed group: the chosen people are the audience");
+        }
+        FamilyGraph graph = graphService.loadGraph(familyId);
+        UUID anchor = audience == Audience.FAMILY ? null : anchorOrMe(anchorPersonId, me, graph);
+        Set<UUID> ids = audience == Audience.FAMILY
+                ? graph.nodes().stream().map(FamilyGraph.Node::id).collect(Collectors.toCollection(LinkedHashSet::new))
+                : AudienceRules.members(graph, audience, anchor);
+        Set<UUID> withAccount = members.findByFamilyId(familyId).stream()
+                .map(FamilyMember::getPersonId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<AudienceMember> list = ids.stream()
+                .map(id -> new AudienceMember(id, graph.node(id).name(), withAccount.contains(id)))
+                .toList();
+        return new AudiencePreview(audience, anchor, list);
+    }
+
+    /** The reader's facts for the SQL privacy filter (see MemorySearch). */
+    private static MemorySearch.Reader reader(FamilyMember me, FamilyGraph graph) {
+        UUID person = me.getPersonId();
+        if (person == null || !graph.contains(person)) {
+            return new MemorySearch.Reader(me.getUserId(), null, Set.of(), Set.of());
+        }
+        return new MemorySearch.Reader(me.getUserId(), person,
+                AudienceRules.anchorsSeenBy(graph, Audience.NUCLEAR, person),
+                AudienceRules.anchorsSeenBy(graph, Audience.EXTENDED, person));
+    }
+
+    private static boolean canSee(Memory m, FamilyMember me, FamilyGraph graph) {
+        return AudienceRules.canSee(graph, m.getAudience(), m.getAudienceAnchor(), m.getViewerPersonIds(),
+                m.getCreatedBy(), me.getUserId(), me.getPersonId());
+    }
+
+    /** Hidden = missing: a memory you may not see gives the same 404 as one that doesn't exist. */
+    private static void requireVisible(Memory m, FamilyMember me, FamilyGraph graph) {
+        if (!canSee(m, me, graph)) throw new NotFoundException("Memory " + m.getId() + " not found");
+    }
+
+    private Memory findVisible(UUID familyId, UUID memoryId, FamilyMember me, FamilyGraph graph) {
+        Memory m = find(familyId, memoryId);
+        requireVisible(m, me, graph);
+        return m;
+    }
+
+    private static UUID anchorOrMe(UUID anchor, FamilyMember me, FamilyGraph graph) {
+        UUID a = anchor != null ? anchor : me.getPersonId();
+        if (a == null) {
+            throw new DomainRuleException("Choose whose household this is for: you haven't claimed your own profile on the tree yet");
+        }
+        if (!graph.contains(a)) throw new NotFoundException("Person " + a + " not found in this family");
+        return a;
+    }
+
+    /**
+     * Sets who may see the memory. On update a null audience keeps it as it is, and only the
+     * writer may change it: an editor tidying a typo must not widen someone's private memory.
+     */
+    private void applyAudience(Memory memory, MemoryRequest req, FamilyMember me, FamilyGraph graph, boolean creating) {
+        if (req.audience() == null) {
+            if (creating) memory.setAudience(Audience.FAMILY);
+            return;
+        }
+        UUID anchor = null;
+        Set<UUID> viewers = new LinkedHashSet<>();
+        switch (req.audience()) {
+            case NUCLEAR, EXTENDED -> anchor = anchorOrMe(req.audienceAnchorId(), me, graph);
+            case PEOPLE -> {
+                if (req.viewerPersonIds() != null) viewers.addAll(req.viewerPersonIds());
+                if (viewers.isEmpty()) throw new DomainRuleException("Choose at least one person who can see this memory");
+                for (UUID v : viewers) {
+                    if (!graph.contains(v)) throw new NotFoundException("Person " + v + " not found in this family");
+                }
+            }
+            case FAMILY -> { }
+        }
+        boolean changed = memory.getAudience() != req.audience()
+                || !Objects.equals(memory.getAudienceAnchor(), anchor)
+                || !memory.getViewerPersonIds().equals(viewers);
+        if (!changed) return;
+        if (!creating && !memory.getCreatedBy().equals(me.getUserId())) {
+            throw new ForbiddenException("Only the person who added this memory can change who sees it");
+        }
+        memory.setAudience(req.audience());
+        memory.setAudienceAnchor(anchor);
+        memory.getViewerPersonIds().clear();
+        memory.getViewerPersonIds().addAll(viewers);
     }
 
     // ---------- helpers ----------
@@ -275,7 +380,8 @@ public class MemoryService {
                 m.getPlace(), List.copyOf(m.getPersonIds()), mediaByMemory.getOrDefault(m.getId(), List.of()),
                 m.getCreatedBy(), names.get(m.getCreatedBy()),
                 MemoryRules.canEdit(me.getRole(), m.getCreatedBy().equals(me.getUserId())),
-                m.getCreatedAt(), m.getVersion())).toList();
+                m.getCreatedAt(), m.getVersion(),
+                m.getAudience(), m.getAudienceAnchor(), List.copyOf(m.getViewerPersonIds()))).toList();
     }
 
     private static String blankToNull(String s) {

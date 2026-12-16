@@ -31,7 +31,13 @@ public final class MemoryDtos {
             @Size(max = 50) List<UUID> personIds,
             @Valid @Size(max = 10) List<MediaInput> media,
             /** Send back the version you loaded when updating; ignored on create. */
-            Integer version) {}
+            Integer version,
+            /** Who may see it. Null on create = FAMILY; null on update = keep as it is. */
+            Audience audience,
+            /** NUCLEAR / EXTENDED: whose household. Null = the writer's own profile. */
+            UUID audienceAnchorId,
+            /** PEOPLE: who may see it (the writer always can). */
+            @Size(max = 100) List<UUID> viewerPersonIds) {}
 
     public record MediaResponse(UUID id, MediaKind kind, String url, String thumbnailUrl) {}
 
@@ -49,7 +55,16 @@ public final class MemoryDtos {
             String createdByName,
             boolean canEdit,
             OffsetDateTime createdAt,
-            int version) {}
+            int version,
+            Audience audience,
+            UUID audienceAnchorId,
+            List<UUID> viewerPersonIds) {}
+
+    /** One person in an audience preview: "Mama Abike · has an account". */
+    public record AudienceMember(UUID personId, String name, boolean hasAccount) {}
+
+    /** "Who will see this?" shown before saving. */
+    public record AudiencePreview(Audience audience, UUID anchorPersonId, List<AudienceMember> members) {}
 
     /** nextCursor is null on the last page. */
     public record MemoryPage(List<MemoryResponse> items, String nextCursor) {}

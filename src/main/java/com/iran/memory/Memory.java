@@ -56,6 +56,21 @@ public class Memory {
     @Column(name = "person_id")
     private Set<UUID> personIds = new LinkedHashSet<>();
 
+    /** Who may SEE it (V18). Tags above say who it's ABOUT; being tagged gives no access. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Audience audience = Audience.FAMILY;
+
+    /** Whose household NUCLEAR / EXTENDED means. Null for FAMILY and PEOPLE. */
+    @Column(name = "audience_anchor")
+    private UUID audienceAnchor;
+
+    /** The chosen people for a PEOPLE memory (memory_viewers). Batch-loaded like the tags. */
+    @ElementCollection
+    @CollectionTable(name = "memory_viewers", joinColumns = @JoinColumn(name = "memory_id"))
+    @Column(name = "person_id")
+    private Set<UUID> viewerPersonIds = new LinkedHashSet<>();
+
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 

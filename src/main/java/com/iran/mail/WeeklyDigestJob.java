@@ -110,10 +110,10 @@ public class WeeklyDigestJob {
                 .map((CalendarItem i) -> new DigestItem(i.date(), i.title(), i.subtitle()))
                 .toList();
         Integer memories = jdbc.queryForObject(
-                "SELECT count(*) FROM memories WHERE family_id = ? AND created_at > now() - interval '7 days' AND created_by <> ?",
+                "SELECT count(*) FROM memories WHERE family_id = ? AND audience = 'FAMILY' AND created_at > now() - interval '7 days' AND created_by <> ?",
                 Integer.class, f.getId(), viewer);
         List<String> titles = jdbc.queryForList(
-                "SELECT title FROM memories WHERE family_id = ? AND created_at > now() - interval '7 days' AND created_by <> ? "
+                "SELECT title FROM memories WHERE family_id = ? AND audience = 'FAMILY' AND created_at > now() - interval '7 days' AND created_by <> ? "
                         + "ORDER BY created_at DESC LIMIT 3", String.class, f.getId(), viewer);
         Integer people = jdbc.queryForObject(
                 "SELECT count(*) FROM persons WHERE family_id = ? AND created_at > now() - interval '7 days'",

@@ -76,6 +76,17 @@ public class MemoryController {
         return service.uploadSignature(familyId);
     }
 
+    /**
+     * "Who will see this?" before saving: ?audience=NUCLEAR&anchorPersonId=...
+     * (no anchor = your own profile). Lists names and whether each person has an account yet.
+     */
+    @GetMapping("/memories/audience-preview")
+    public MemoryDtos.AudiencePreview audiencePreview(@PathVariable UUID familyId,
+                                                      @RequestParam Audience audience,
+                                                      @RequestParam(required = false) UUID anchorPersonId) {
+        return service.previewAudience(familyId, audience, anchorPersonId);
+    }
+
     /** Album cards for the "Generations" tab. */
     @GetMapping("/generations")
     public List<GenerationAlbum> generations(@PathVariable UUID familyId) {
